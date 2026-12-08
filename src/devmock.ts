@@ -1,0 +1,32 @@
+// Browser preview only (npm run dev outside the app): pretends to be the launcher's Rust side
+// with sample games, so the window can be looked at in a normal browser. Never used in the app.
+const w = window as unknown as Record<string, unknown>;
+if (import.meta.env.DEV && !w.__TAURI_INTERNALS__) {
+  const now = Math.floor(Date.now() / 1000);
+  const data = {
+    games: [
+      { id: "steam-620", name: "Portal 2", kind: "steam", target: "620", args: [], source: "steam", favorite: true, playtime: 0, last_played: now - 3600, added: now },
+      { id: "steam-413150", name: "Stardew Valley", kind: "steam", target: "413150", args: [], source: "steam", favorite: false, playtime: 0, added: now },
+      { id: "found-jace-launcher", name: "Jace Launcher (Minecraft)", kind: "app", target: "/home/you/Applications/JaceLauncher.AppImage", args: [], source: "detected", favorite: false, playtime: 5400, last_played: now - 86400, added: now },
+      { id: "web-tetris", name: "Tetris", kind: "web", target: "https://game.jace.company/play/tetris", args: [], source: "jace", favorite: false, playtime: 0, added: now },
+    ],
+    settings: { overlay_key: "Shift+Tab", overlay_on: true, hide_while_playing: true, auto_steam: false, notes: "" },
+  };
+  const setup = new URLSearchParams(location.search).has("setup");
+  const replies: Record<string, (a: Record<string, unknown>) => unknown> = {
+    library_get: () => data,
+    library_save: () => null,
+    library_add: () => data,
+    steam_scan: () => [],
+    detect_scan: () => [{ name: "Minecraft Launcher", kind: "app", target: "/usr/bin/minecraft-launcher", args: [] }, { name: "Prism Launcher (Minecraft)", kind: "app", target: "/usr/bin/prismlauncher", args: [] }],
+    now_playing: () => null,
+    setup_state: () => ({ needed: setup, upgrade: false, uninstall: false, default_dir: "C:\\Users\\you\\AppData\\Local\\Programs\\Jace Games Launcher", os: "windows", version: "0.1.0", options: [["menu", "Add to the Start menu", true], ["desktop", "Create a desktop shortcut", true]] }),
+    app_info: () => ({ version: "0.1.0", os: "preview" }),
+  };
+  w.__TAURI_INTERNALS__ = {
+    invoke: async (cmd: string, args: Record<string, unknown>) => (replies[cmd] ? replies[cmd](args) : cmd.startsWith("plugin:") ? 0 : null),
+    transformCallback: () => 0,
+    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+  };
+}
+export {};

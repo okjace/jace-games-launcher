@@ -1,0 +1,67 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Jace Games Launcher",
+  "version": "0.1.0",
+  "identifier": "company.jace.gameslauncher",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Jace Games Launcher",
+        "url": "index.html",
+        "width": 1180,
+        "height": 740,
+        "minWidth": 820,
+        "minHeight": 540,
+        "center": true
+      },
+      {
+        "label": "overlay",
+        "title": "Jace Games overlay",
+        "url": "overlay.html",
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": true,
+        "width": 1280,
+        "height": 720
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: https: http://asset.localhost asset:; connect-src 'self' https://game.jace.company https://jace-store-deb.vercel.app https://api.github.com ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; frame-src https://game.jace.company"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg",
+      "appimage"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Game",
+    "shortDescription": "Every game in one launcher",
+    "longDescription": "Jace Games Launcher keeps your Steam games, Minecraft and any other game or app in one library, with a store where every game is free and an in-game overlay.",
+    "copyright": "\u00a9 Jace",
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-"
+    }
+  }
+}

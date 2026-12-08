@@ -1,0 +1,23 @@
+{
+  "name": "jace-games-launcher",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Jace Games Launcher: every game in one light, fast launcher.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-opener": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "^5",
+    "vite": "^6"
+  }
+}

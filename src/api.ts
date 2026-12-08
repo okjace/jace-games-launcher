@@ -1,0 +1,58 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Kind = "app" | "steam" | "web" | "link";
+export type Game = {
+  id: string;
+  name: string;
+  kind: Kind;
+  target: string;
+  args: string[];
+  cwd?: string | null;
+  image?: string | null;
+  source: string;
+  favorite: boolean;
+  playtime: number;
+  last_played?: number | null;
+  added: number;
+};
+export type Settings = { overlay_key: string; overlay_on: boolean; hide_while_playing: boolean; auto_steam: boolean; notes: string };
+export type Data = { games: Game[]; settings: Settings };
+export type SteamGame = { appid: string; name: string; folder: string };
+export type Found = { name: string; kind: "app" | "link"; target: string; args: string[] };
+export type SetupState = { needed: boolean; upgrade: boolean; uninstall: boolean; default_dir: string; os: string; version: string; options: [string, string, boolean][] };
+export type NowPlaying = { id: string; name: string; started: number };
+
+export const api = {
+  library: () => invoke<Data>("library_get"),
+  save: (data: Data) => invoke<void>("library_save", { data }),
+  add: (games: Game[]) => invoke<Data>("library_add", { games }),
+  steam: () => invoke<SteamGame[]>("steam_scan"),
+  detect: () => invoke<Found[]>("detect_scan"),
+  play: (id: string) => invoke<void>("play", { id }),
+  open: (url: string) => invoke<void>("open_link", { url }),
+  nowPlaying: () => invoke<NowPlaying | null>("now_playing"),
+  overlay: () => invoke<void>("overlay_toggle"),
+  setup: () => invoke<SetupState>("setup_state"),
+  install: (dir: string, menu: boolean, desktop: boolean) => invoke<void>("setup_install", { dir, menu, desktop }),
+  uninstall: (removeLibrary: boolean) => invoke<void>("setup_uninstall", { removeLibrary }),
+  info: () => invoke<{ version: string; os: string }>("app_info"),
+};
+
+export const newGame = (g: Partial<Game> & Pick<Game, "name" | "kind" | "target">): Game => ({
+  id: g.id ?? `${g.kind}-${Math.random().toString(36).slice(2, 10)}`,
+  args: [],
+  source: "you",
+  favorite: false,
+  playtime: 0,
+  added: Math.floor(Date.now() / 1000),
+  ...g,
+});
+
+/** Steam's header picture for a game. */
+export const steamArt = (appid: string) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`;
+
+export const hours = (s: number) => (s < 60 ? "not played yet" : s < 3600 ? `${Math.round(s / 60)} min played` : `${(s / 3600).toFixed(s < 36000 ? 1 : 0)} h played`);
+
+export function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}

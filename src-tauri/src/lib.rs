@@ -1,0 +1,255 @@
+//! Jace Games Launcher: a light, fast launcher for every game. The window is the
+//! system's own web view (no bundled browser), so it starts quick and uses little memory.
+
+mod detect;
+mod launch;
+mod library;
+mod setup;
+mod steam;
+
+use library::{Data, Game};
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+/// The game running now (only ones the launcher started and can follow).
+#[derive(Default)]
+struct Playing {
+    game: Option<(String, String, u64)>, // id, name, started (unix seconds)
+    shortcut: Option<String>,
+}
+struct AppState {
+    playing: Mutex<Playing>,
+    uninstall: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct NowPlaying {
+    id: String,
+    name: String,
+    started: u64,
+}
+
+fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window("main")
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = main_window(app) {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// The overlay covers the screen the main window is on (or the first one).
+fn toggle_overlay(app: &AppHandle) {
+    let Some(o) = app.get_webview_window("overlay") else { return };
+    if o.is_visible().unwrap_or(false) {
+        let _ = o.hide();
+        return;
+    }
+    let monitor = main_window(app).and_then(|w| w.current_monitor().ok().flatten()).or_else(|| o.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let _ = o.set_position(*m.position());
+        let _ = o.set_size(*m.size());
+    }
+    let _ = o.emit("overlay-open", ());
+    let _ = o.show();
+    let _ = o.set_focus();
+}
+
+#[tauri::command]
+fn library_get(app: AppHandle) -> Data {
+    library::load(&app)
+}
+
+#[tauri::command]
+fn library_save(app: AppHandle, data: Data) -> Result<(), String> {
+    library::save(&app, &data)
+}
+
+#[tauri::command]
+fn steam_scan() -> Vec<steam::SteamGame> {
+    steam::scan()
+}
+
+#[tauri::command]
+fn detect_scan() -> Vec<detect::Found> {
+    detect::scan()
+}
+
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    launch::open(&url)
+}
+
+#[tauri::command]
+fn now_playing(state: tauri::State<AppState>) -> Option<NowPlaying> {
+    state.playing.lock().ok()?.game.clone().map(|(id, name, started)| NowPlaying { id, name, started })
+}
+
+/// Starts a game. Programs the launcher can follow get the overlay key and their playtime counted.
+#[tauri::command]
+fn play(app: AppHandle, id: String) -> Result<(), String> {
+    let mut data = library::load(&app);
+    let game: Game = data.games.iter().find(|g| g.id == id).cloned().ok_or("That game isn't in your library any more.")?;
+    let settings = data.settings.clone();
+    if let Some(g) = data.games.iter_mut().find(|g| g.id == id) {
+        g.last_played = Some(library::now());
+    }
+    library::save(&app, &data)?;
+    let done_app = app.clone();
+    let done_id = id.clone();
+    let followed = launch::start(&game, move |seconds| {
+        let app = done_app;
+        let mut data = library::load(&app);
+        if let Some(g) = data.games.iter_mut().find(|g| g.id == done_id) {
+            g.playtime += seconds;
+        }
+        let _ = library::save(&app, &data);
+        let state = app.state::<AppState>();
+        let shortcut = state.playing.lock().ok().and_then(|mut p| {
+            p.game = None;
+            p.shortcut.take()
+        });
+        if let Some(s) = shortcut {
+            let _ = app.global_shortcut().unregister(s.as_str());
+        }
+        if let Some(o) = app.get_webview_window("overlay") {
+            let _ = o.hide();
+        }
+        show_main(&app);
+        let _ = app.emit("game-exited", serde_json::json!({ "id": done_id, "seconds": seconds }));
+    })?;
+    if followed {
+        let state = app.state::<AppState>();
+        let mut p = state.playing.lock().map_err(|e| e.to_string())?;
+        p.game = Some((game.id.clone(), game.name.clone(), library::now()));
+        // The overlay key only belongs to the launcher while a game is running.
+        if settings.overlay_on && p.shortcut.is_none() && app.global_shortcut().register(settings.overlay_key.as_str()).is_ok() {
+            p.shortcut = Some(settings.overlay_key.clone());
+        }
+        drop(p);
+        let _ = app.emit("game-started", NowPlaying { id: game.id.clone(), name: game.name.clone(), started: library::now() });
+        if settings.hide_while_playing {
+            if let Some(w) = main_window(&app) {
+                let _ = w.hide();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn overlay_toggle(app: AppHandle) {
+    toggle_overlay(&app);
+}
+
+#[tauri::command]
+fn setup_state(state: tauri::State<AppState>) -> setup::SetupState {
+    setup::state(state.uninstall)
+}
+
+#[tauri::command]
+fn setup_install(app: AppHandle, dir: String, menu: bool, desktop: bool) -> Result<(), String> {
+    let exe = setup::install(&dir, menu, desktop)?;
+    setup::start_installed(&exe)?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn setup_uninstall(app: AppHandle, remove_library: bool) -> Result<(), String> {
+    setup::uninstall(remove_library)?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn app_info() -> serde_json::Value {
+    serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "os": setup::os() })
+}
+
+/// Adds a Steam game or a found app the first time it's seen (used by the page, kept
+/// here so two quick scans can't add one twice).
+#[tauri::command]
+fn library_add(app: AppHandle, games: Vec<Game>) -> Result<Data, String> {
+    let mut data = library::load(&app);
+    for mut g in games {
+        let dup = data.games.iter().any(|x| x.id == g.id || (x.kind == g.kind && x.target == g.target && x.args == g.args));
+        if dup {
+            continue;
+        }
+        if g.added == 0 {
+            g.added = library::now();
+        }
+        data.games.push(g);
+    }
+    library::save(&app, &data)?;
+    Ok(data)
+}
+
+pub fn run() {
+    let uninstall = std::env::args().any(|a| a == "--uninstall");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_overlay(app);
+                    }
+                })
+                .build(),
+        )
+        .manage(AppState { playing: Mutex::new(Playing::default()), uninstall })
+        .setup(|app| {
+            let show = MenuItem::with_id(app, "show", "Open Jace Games", true, None::<&str>)?;
+            let overlay = MenuItem::with_id(app, "overlay", "Overlay", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &overlay, &quit])?;
+            let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("Jace Games Launcher").on_menu_event(|app, e| match e.id.as_ref() {
+                "show" => show_main(app),
+                "overlay" => toggle_overlay(app),
+                "quit" => app.exit(0),
+                _ => {}
+            });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            let _ = tray.build(app);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the overlay just hides it.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "overlay" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            library_get,
+            library_save,
+            library_add,
+            steam_scan,
+            detect_scan,
+            open_link,
+            play,
+            now_playing,
+            overlay_toggle,
+            setup_state,
+            setup_install,
+            setup_uninstall,
+            app_info
+        ])
+        .run(tauri::generate_context!())
+        .expect("Jace Games Launcher couldn't start");
+}
