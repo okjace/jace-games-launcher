@@ -1,6 +1,7 @@
 //! Jace Games Launcher: a light, fast launcher for every game. The window is the
 //! system's own web view (no bundled browser), so it starts quick and uses little memory.
 
+mod auth;
 mod detect;
 mod launch;
 mod library;
@@ -95,6 +96,9 @@ fn now_playing(state: tauri::State<AppState>) -> Option<NowPlaying> {
 /// Starts a game. Programs the launcher can follow get the overlay key and their playtime counted.
 #[tauri::command]
 fn play(app: AppHandle, id: String) -> Result<(), String> {
+    if !auth::signed_in(&app) {
+        return Err("Sign in with Jace to play.".into());
+    }
     let mut data = library::load(&app);
     let game: Game = data.games.iter().find(|g| g.id == id).cloned().ok_or("That game isn't in your library any more.")?;
     let settings = data.settings.clone();
@@ -142,6 +146,32 @@ fn play(app: AppHandle, id: String) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The signed-in Jace account (checked with Jace), or why there isn't one.
+#[tauri::command]
+async fn auth_state(app: AppHandle) -> serde_json::Value {
+    let check = tauri::async_runtime::spawn_blocking(move || auth::check(&app)).await;
+    match check {
+        Ok(auth::Check::Ok(u)) => serde_json::json!({ "user": u }),
+        Ok(auth::Check::Offline(u)) => serde_json::json!({ "user": u, "offline": true }),
+        Ok(auth::Check::Banned) => serde_json::json!({ "user": null, "banned": true }),
+        _ => serde_json::json!({ "user": null }),
+    }
+}
+
+/// Signs in with Jace in the browser (waits until it comes back).
+#[tauri::command]
+async fn auth_sign_in(app: AppHandle) -> Result<auth::User, String> {
+    let a = app.clone();
+    let user = tauri::async_runtime::spawn_blocking(move || auth::sign_in(&a, launch::open)).await.map_err(|e| e.to_string())??;
+    show_main(&app);
+    Ok(user)
+}
+
+#[tauri::command]
+fn auth_sign_out(app: AppHandle) {
+    auth::sign_out(&app);
 }
 
 #[tauri::command]
@@ -245,6 +275,9 @@ pub fn run() {
             play,
             now_playing,
             overlay_toggle,
+            auth_state,
+            auth_sign_in,
+            auth_sign_out,
             setup_state,
             setup_install,
             setup_uninstall,

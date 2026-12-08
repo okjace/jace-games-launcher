@@ -22,6 +22,11 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
+# Jace sign-in: PKCE, randomness, and a small HTTP client (rustls, no OpenSSL).
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+ureq = { version = "3", features = ["json"] }
 
 # Small and quick: optimise for size, strip symbols, and keep builds fast (no fat LTO).
 [profile.release]

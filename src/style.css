@@ -106,3 +106,8 @@ button.card:hover { border-color: var(--accent); }
 .ov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
 .ov-game { font-size: 22px; font-weight: 800; margin: 4px 0; }
 .ov-grid textarea { min-height: 180px; resize: vertical; }
+
+.me { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.playing + .me { margin-left: 12px; }
+.playing:empty + .me { margin-left: auto; }
+.me img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }

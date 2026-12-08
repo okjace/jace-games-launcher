@@ -21,6 +21,8 @@ export type SteamGame = { appid: string; name: string; folder: string };
 export type Found = { name: string; kind: "app" | "link"; target: string; args: string[] };
 export type SetupState = { needed: boolean; upgrade: boolean; uninstall: boolean; default_dir: string; os: string; version: string; options: [string, string, boolean][] };
 export type NowPlaying = { id: string; name: string; started: number };
+export type JaceUser = { id: string; username: string; picture?: string | null };
+export type AuthState = { user: JaceUser | null; offline?: boolean; banned?: boolean };
 
 export const api = {
   library: () => invoke<Data>("library_get"),
@@ -36,6 +38,9 @@ export const api = {
   install: (dir: string, menu: boolean, desktop: boolean) => invoke<void>("setup_install", { dir, menu, desktop }),
   uninstall: (removeLibrary: boolean) => invoke<void>("setup_uninstall", { removeLibrary }),
   info: () => invoke<{ version: string; os: string }>("app_info"),
+  auth: () => invoke<AuthState>("auth_state"),
+  signIn: () => invoke<JaceUser>("auth_sign_in"),
+  signOut: () => invoke<void>("auth_sign_out"),
 };
 
 export const newGame = (g: Partial<Game> & Pick<Game, "name" | "kind" | "target">): Game => ({

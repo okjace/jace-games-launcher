@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
-import { api, esc, hours, newGame, steamArt, type Data, type Found, type Game, type SetupState } from "./api";
+import { api, esc, hours, newGame, steamArt, type Data, type Found, type Game, type JaceUser, type SetupState } from "./api";
 
 const GAMES_SITE = "https://game.jace.company";
 const STORE_SITE = "https://jace-store-deb.vercel.app";
@@ -13,6 +13,7 @@ let tab: "library" | "store" | "add" | "settings" = "library";
 let selected: string | null = null;
 let query = "";
 let toastTimer = 0;
+let me: JaceUser | null = null;
 
 // ---------- helpers ----------
 
@@ -218,6 +219,7 @@ function settingsView(): string {
       <label class="check"><input type="checkbox" id="s-steam" ${s.auto_steam ? "checked" : ""} /> Find new Steam games when the launcher opens</label>
       <button class="btn primary" id="s-save">Save</button>
     </div>
+    <div class="panel"><h3>Jace account</h3><p class="muted">Signed in as <b>${esc(me?.username ?? "")}</b>. You need a Jace account to use the launcher and its store.</p><button class="btn" id="sign-out">Sign out</button></div>
     <div class="panel"><h3>About</h3><p class="muted" id="about">Jace Games Launcher</p>
       <div class="row"><button class="btn" data-open="https://github.com/${REPO}">Source on GitHub</button><button class="btn" data-open="${GAMES_SITE}">game.jace.company</button></div></div>`;
 }
@@ -226,7 +228,7 @@ function render() {
   const tabs: [typeof tab, string][] = [["library", "Library"], ["store", "Store"], ["add", "Add games"], ["settings", "Settings"]];
   root.innerHTML = `<header class="top"><div class="brand"><span class="logo">J</span> Jace <b>Games</b></div>
       <nav>${tabs.map(([t, l]) => `<button data-tab="${t}" class="${tab === t ? "on" : ""}">${l}</button>`).join("")}</nav>
-      <div id="playing" class="playing"></div></header>
+      <div id="playing" class="playing"></div>${me ? `<div class="me" title="Signed in with Jace">${me.picture ? `<img src="${esc(me.picture)}" alt="" />` : `<span class="logo">${esc(me.username[0]?.toUpperCase() ?? "J")}</span>`}${esc(me.username)}</div>` : ""}</header>
     <div class="body">${tab === "library" ? sidebar() : ""}<main class="main">${tab === "library" ? libraryView() : tab === "store" ? storeView() : tab === "add" ? addView() : settingsView()}</main></div>
     <div id="update"></div>`;
   wire();
@@ -317,6 +319,11 @@ function wire() {
     await save();
     toast("Settings saved.");
   });
+  $("sign-out")?.addEventListener("click", async () => {
+    await api.signOut();
+    me = null;
+    signInView();
+  });
   void api.info().then((i) => {
     const a = $("about");
     if (a) a.textContent = `Jace Games Launcher ${i.version} (${i.os}). Free and open source.`;
@@ -374,6 +381,28 @@ function uninstallView() {
   document.getElementById("u-yes")?.addEventListener("click", () => void api.uninstall((document.getElementById("u-lib") as HTMLInputElement).checked));
 }
 
+// ---------- Jace sign-in (required) ----------
+
+function signInView(note = "") {
+  root.innerHTML = `<div class="wizard"><div class="wiz-card"><div class="wiz-head"><span class="logo big">J</span><div><h1>Sign in with Jace</h1><p class="muted">You need a Jace account to use Jace Games Launcher and its store. Every game in the store is free.</p></div></div>
+    ${note ? `<p class="error">${esc(note)}</p>` : ""}
+    <p class="muted small" id="si-wait" hidden>Finish signing in in your browser, then come back here.</p>
+    <div class="wiz-foot"><button class="link" id="si-make">Make a Jace account</button><button class="btn primary" id="si-go">Sign in with Jace</button></div></div></div>`;
+  document.getElementById("si-make")?.addEventListener("click", () => void api.open("https://jace.company/sign-up"));
+  document.getElementById("si-go")?.addEventListener("click", async () => {
+    const go = document.getElementById("si-go") as HTMLButtonElement;
+    go.disabled = true;
+    go.textContent = "Waiting for Jace…";
+    document.getElementById("si-wait")!.hidden = false;
+    try {
+      me = await api.signIn();
+      await openLibrary();
+    } catch (e) {
+      signInView(String(e));
+    }
+  });
+}
+
 // ---------- updates ----------
 
 async function checkUpdate() {
@@ -401,6 +430,13 @@ async function start() {
   const s = await api.setup().catch(() => null);
   if (s?.uninstall) return uninstallView();
   if (s?.needed) return setupView(s);
+  const auth = await api.auth().catch(() => ({ user: null }) as { user: null; banned?: boolean });
+  if (!auth.user) return signInView("banned" in auth && auth.banned ? "This Jace account is banned." : "");
+  me = auth.user;
+  await openLibrary();
+}
+
+async function openLibrary() {
   data = await api.library();
   render();
   if (data.settings.auto_steam) void importSteam(true);

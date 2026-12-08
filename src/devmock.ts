@@ -22,6 +22,8 @@ if (import.meta.env.DEV && !w.__TAURI_INTERNALS__) {
     now_playing: () => null,
     setup_state: () => ({ needed: setup, upgrade: false, uninstall: false, default_dir: "C:\\Users\\you\\AppData\\Local\\Programs\\Jace Games Launcher", os: "windows", version: "0.1.0", options: [["menu", "Add to the Start menu", true], ["desktop", "Create a desktop shortcut", true]] }),
     app_info: () => ({ version: "0.1.0", os: "preview" }),
+    auth_state: () => (new URLSearchParams(location.search).has("signedout") ? { user: null } : { user: { id: "u1", username: "okjace", picture: null } }),
+    auth_sign_in: () => ({ id: "u1", username: "okjace", picture: null }),
   };
   w.__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown>) => (replies[cmd] ? replies[cmd](args) : cmd.startsWith("plugin:") ? 0 : null),
