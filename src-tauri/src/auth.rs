@@ -20,7 +20,7 @@ pub const JACE: &str = "https://jace.company";
 /// The launcher's app in Jace (Manage → Developers). Public: PKCE apps have no secret.
 pub const CLIENT_ID: &str = match option_env!("JACE_LAUNCHER_CLIENT_ID") {
     Some(id) => id,
-    None => "jace-games-launcher",
+    None => "1bef247f-4a98-4ea5-8e8c-6fa4355d9b0d",
 };
 const PORT: u16 = 47823;
 const REDIRECT: &str = "http://127.0.0.1:47823/callback";
