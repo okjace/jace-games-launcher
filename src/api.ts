@@ -14,8 +14,9 @@ export type Game = {
   playtime: number;
   last_played?: number | null;
   added: number;
+  rating?: string | null;
 };
-export type Settings = { overlay_key: string; overlay_on: boolean; hide_while_playing: boolean; auto_steam: boolean; notes: string };
+export type Settings = { overlay_key: string; overlay_on: boolean; hide_while_playing: boolean; auto_steam: boolean; notes: string; filter?: string };
 export type Data = { games: Game[]; settings: Settings };
 export type SteamGame = { appid: string; name: string; folder: string };
 export type Found = { name: string; kind: "app" | "link"; target: string; args: string[] };
@@ -23,12 +24,15 @@ export type SetupState = { needed: boolean; upgrade: boolean; uninstall: boolean
 export type NowPlaying = { id: string; name: string; started: number };
 export type JaceUser = { id: string; username: string; picture?: string | null };
 export type AuthState = { user: JaceUser | null; offline?: boolean; banned?: boolean };
+/** Jace OneClient, the Minecraft launcher: a separate program this launcher starts. */
+export type OneClientStatus = { installed: boolean; path: string | null; linked: { username: string; uuid: string } | null; download: string };
 
 export const api = {
   library: () => invoke<Data>("library_get"),
   save: (data: Data) => invoke<void>("library_save", { data }),
   add: (games: Game[]) => invoke<Data>("library_add", { games }),
   steam: () => invoke<SteamGame[]>("steam_scan"),
+  rateGames: () => invoke<Data>("rate_games"),
   detect: () => invoke<Found[]>("detect_scan"),
   play: (id: string) => invoke<void>("play", { id }),
   open: (url: string) => invoke<void>("open_link", { url }),
@@ -41,6 +45,8 @@ export const api = {
   auth: () => invoke<AuthState>("auth_state"),
   signIn: () => invoke<JaceUser>("auth_sign_in"),
   signOut: () => invoke<void>("auth_sign_out"),
+  oneclient: () => invoke<OneClientStatus>("oneclient_status"),
+  openOneClient: (signIn: boolean) => invoke<void>("oneclient_open", { signIn }),
 };
 
 export const newGame = (g: Partial<Game> & Pick<Game, "name" | "kind" | "target">): Game => ({

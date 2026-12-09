@@ -74,6 +74,11 @@ pub fn scan() -> Vec<Found> {
             }
         }
     }
+    // Jace OneClient, wherever it's installed (src/oneclient.rs knows every system's places)
+    if let Some(path) = crate::oneclient::find() {
+        let path = path.to_string_lossy().to_string();
+        out.insert(0, Some(Found { name: "Jace OneClient (Minecraft)".into(), kind: "app".into(), target: path, args: vec![] }));
+    }
     let _ = home;
     let _ = on_path;
     let mut found: Vec<Found> = vec![];

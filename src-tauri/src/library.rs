@@ -47,6 +47,10 @@ pub struct Game {
     pub last_played: Option<u64>,
     #[serde(default)]
     pub added: u64,
+    /// Content rating: "everyone", "teen", "mature" (adult content) or "violent" (strong violence).
+    /// Steam games get theirs from Steam's age and content notes; None until checked.
+    #[serde(default)]
+    pub rating: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
@@ -64,6 +68,12 @@ pub struct Settings {
     pub auto_steam: bool,
     #[serde(default)]
     pub notes: String,
+    /// What the content filter hides: "off", "mature" (adult games) or "strict" (adult and violent games).
+    #[serde(default = "default_filter")]
+    pub filter: String,
+}
+fn default_filter() -> String {
+    "mature".into()
 }
 fn default_overlay_key() -> String {
     "Shift+Tab".into()

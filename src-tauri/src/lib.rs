@@ -5,7 +5,9 @@ mod auth;
 mod detect;
 mod launch;
 mod library;
+mod oneclient;
 mod setup;
+mod social;
 mod steam;
 
 use library::{Data, Game};
@@ -81,6 +83,64 @@ fn steam_scan() -> Vec<steam::SteamGame> {
 #[tauri::command]
 fn detect_scan() -> Vec<detect::Found> {
     detect::scan()
+}
+
+/// Jace OneClient (the Minecraft launcher): installed?, and which Minecraft account it has linked.
+#[tauri::command]
+fn oneclient_status() -> oneclient::Status {
+    oneclient::status()
+}
+
+/// Opens Jace OneClient; `sign_in` opens its page for linking a Minecraft account.
+#[tauri::command]
+fn oneclient_open(sign_in: bool) -> Result<(), String> {
+    oneclient::open(sign_in)
+}
+
+/// Fills in missing content ratings for Steam games (from Steam's store), then returns the library.
+#[tauri::command]
+async fn rate_games(app: AppHandle) -> Result<Data, String> {
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut data = library::load(&a);
+        let todo: Vec<(String, String)> = data.games.iter().filter(|g| g.rating.is_none() && g.kind == library::Kind::Steam).map(|g| (g.id.clone(), g.target.clone())).take(40).collect();
+        for (id, appid) in todo {
+            let r = steam::rating(&appid).unwrap_or_else(|| "unknown".into());
+            if let Some(g) = data.games.iter_mut().find(|g| g.id == id) {
+                g.rating = Some(r);
+            }
+        }
+        library::save(&a, &data)?;
+        Ok(data)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Jace Social: connected?
+#[tauri::command]
+fn social_status(app: AppHandle) -> bool {
+    social::connected(&app)
+}
+
+/// Connects to Jace Social through the browser (waits until it's done).
+#[tauri::command]
+async fn social_connect(app: AppHandle) -> Result<(), String> {
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || social::connect(&a, launch::open)).await.map_err(|e| e.to_string())??;
+    show_main(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn social_disconnect(app: AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || social::disconnect(&app)).await;
+}
+
+/// One Jace Social API call (friends, messages, groups, profiles, presence).
+#[tauri::command]
+async fn social_call(app: AppHandle, method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || social::call(&app, &method, &path, body)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -271,7 +331,14 @@ pub fn run() {
             library_add,
             steam_scan,
             detect_scan,
+            oneclient_status,
+            oneclient_open,
             open_link,
+            rate_games,
+            social_status,
+            social_connect,
+            social_disconnect,
+            social_call,
             play,
             now_playing,
             overlay_toggle,

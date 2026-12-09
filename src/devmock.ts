@@ -24,6 +24,18 @@ if (import.meta.env.DEV && !w.__TAURI_INTERNALS__) {
     app_info: () => ({ version: "0.1.0", os: "preview" }),
     auth_state: () => (new URLSearchParams(location.search).has("signedout") ? { user: null } : { user: { id: "u1", username: "okjace", picture: null } }),
     auth_sign_in: () => ({ id: "u1", username: "okjace", picture: null }),
+    rate_games: () => data,
+    oneclient_status: () => ({ installed: false, path: null, linked: null, download: "https://github.com/okjace" }),
+    social_status: () => !new URLSearchParams(location.search).has("nosocial"),
+    social_call: (a) => {
+      const path = String(a.path);
+      const p = (uuid: string, name: string, extra = {}) => ({ uuid, name, handle: name.toLowerCase(), avatar_url: null, online: true, status: "online", activity: null, ...extra });
+      if (path === "/me") return { ...p("me", "okjace"), display_name: "okjace", bio: "Making games." };
+      if (path === "/friends") return { friends: [p("f1", "Sam", { activity: { type: "playing", details: "Portal 2" } }), p("f2", "Riley"), p("f3", "Alex", { online: false, status: "offline" })], incoming: [p("f4", "Jordan")], outgoing: [] };
+      if (path === "/groups") return { groups: [{ id: "g1", name: "Friday game night", members: [p("me", "okjace"), p("f1", "Sam"), p("f2", "Riley")], unread: 2 }] };
+      if (path.startsWith("/messages?") || path.includes("/messages")) return { messages: [{ id: 1, sender: "f1", body: "want to play later?", created_at: new Date(Date.now() - 600000).toISOString() }, { id: 2, sender: "me", body: "yes! after dinner", created_at: new Date().toISOString() }], people: { f1: p("f1", "Sam"), me: p("me", "okjace") } };
+      return { ok: true };
+    },
   };
   w.__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Record<string, unknown>) => (replies[cmd] ? replies[cmd](args) : cmd.startsWith("plugin:") ? 0 : null),

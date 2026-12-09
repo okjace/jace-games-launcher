@@ -126,6 +126,31 @@ pub fn scan() -> Vec<SteamGame> {
     games
 }
 
+/// A Steam game's content rating from its store page: "mature" for 18+/sexual content,
+/// "violent" for strong violence or gore, "everyone" otherwise. None if Steam can't say.
+pub fn rating(appid: &str) -> Option<String> {
+    if !appid.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut res = ureq::get("https://store.steampowered.com/api/appdetails").query("appids", appid).call().ok()?;
+    let v: serde_json::Value = res.body_mut().read_json().ok()?;
+    let data = v.get(appid)?.get("data")?;
+    let age = match data.get("required_age") {
+        Some(serde_json::Value::Number(n)) => n.as_u64().unwrap_or(0),
+        Some(serde_json::Value::String(s)) => s.trim_end_matches('+').parse().unwrap_or(0),
+        _ => 0,
+    };
+    let ids: Vec<u64> = data.get("content_descriptors").and_then(|c| c.get("ids")).and_then(|i| i.as_array()).map(|a| a.iter().filter_map(|x| x.as_u64()).collect()).unwrap_or_default();
+    // Steam's notes: 1 some nudity/sexual, 2 frequent violence/gore, 3 adult only sexual, 4 frequent nudity/sexual, 5 general mature.
+    Some(if age >= 18 || ids.iter().any(|i| [1, 3, 4].contains(i)) {
+        "mature".into()
+    } else if ids.iter().any(|i| [2, 5].contains(i)) || age >= 16 {
+        "violent".into()
+    } else {
+        "everyone".into()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -20,7 +20,9 @@
         "height": 740,
         "minWidth": 820,
         "minHeight": 540,
-        "center": true
+        "center": true,
+        "decorations": false,
+        "transparent": false
       },
       {
         "label": "overlay",
@@ -38,7 +40,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: https: http://asset.localhost asset:; connect-src 'self' https://game.jace.company https://jace-store-deb.vercel.app https://api.github.com ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; frame-src https://game.jace.company"
+      "csp": "default-src 'self'; img-src 'self' data: https: http://asset.localhost asset:; connect-src 'self' https://game.jace.company https://api.github.com ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; frame-src https://game.jace.company"
     }
   },
   "bundle": {
