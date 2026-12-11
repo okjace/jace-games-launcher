@@ -115,6 +115,9 @@ pub struct Settings {
     pub overlay_opacity: u32,
     #[serde(default = "yes")]
     pub overlay_clock: bool,
+    /// The overlay key works whenever the launcher is running, not just during a game.
+    #[serde(default = "yes")]
+    pub overlay_always: bool,
 
     // Friends
     /// Friends see that you're in the launcher and what you're playing.

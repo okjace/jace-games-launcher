@@ -27,6 +27,7 @@ const DEFAULTS: Partial<Record<keyof Settings, unknown>> = {
   overlay_on: true,
   overlay_opacity: 82,
   overlay_clock: true,
+  overlay_always: true,
   share_activity: true,
   chat_sounds: true,
   auto_add: true,
@@ -75,7 +76,9 @@ export function settingsHtml(c: Ctx): string {
     <section class="panel"><h3>In-game overlay</h3>
       ${check("overlay_on", "Turn on the overlay")}
       <label>Overlay key <span class="row tight"><kbd class="key">${esc(recording ? "Press the keys…" : s.overlay_key)}</kbd><button class="btn small" id="st-key">${recording ? "Cancel" : "Change key"}</button><button class="btn small" id="st-key-reset">Reset</button></span></label>
-      <p class="muted small">Press it while a game you started from the launcher is running. The launcher only takes the key during a game. Works best with games in windowed or borderless mode.</p>
+      ${check("overlay_always", "The key works even when no game is running", "Off: it only works while a game you started from the launcher is running.")}
+      ${s.overlay_always !== false && !/Ctrl|Alt|Super/.test(s.overlay_key) ? `<p class="warn small">While the launcher runs, ${esc(s.overlay_key)} won't work in other apps (it opens the overlay instead). <button class="link" id="st-key-safe">Use Ctrl+Shift+O instead</button></p>` : ""}
+      <p class="muted small">Works best with games in windowed or borderless mode.</p>
       <label>Overlay darkness <input type="range" min="50" max="95" step="5" data-set="overlay_opacity" data-type="num" /></label>
       ${check("overlay_clock", "Show the clock in the overlay")}
       <div class="row"><button class="btn small" id="st-ov-test">Open the overlay now</button></div>
@@ -132,6 +135,8 @@ export function wireSettings(c: Ctx) {
   const set = async (k: keyof Settings, v: unknown) => {
     (s as Record<string, unknown>)[k] = v;
     await c.save();
+    // The launcher holds (or lets go of) the overlay key to match.
+    if (k === "overlay_on" || k === "overlay_key" || k === "overlay_always") await invoke("overlay_sync").catch(() => {});
     document.documentElement.dispatchEvent(new CustomEvent("settings-changed"));
   };
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-set]").forEach((el) => {
@@ -151,7 +156,7 @@ export function wireSettings(c: Ctx) {
         }
       }
       await set(k, value);
-      if (["accent", "text_size", "compact", "reduce_motion", "tile_size", "sort"].includes(k)) c.render();
+      if (["accent", "text_size", "compact", "reduce_motion", "tile_size", "sort", "overlay_always", "overlay_on"].includes(k)) c.render();
     });
   });
 
@@ -180,10 +185,15 @@ export function wireSettings(c: Ctx) {
         return c.render();
       }
       await set("overlay_key", combo);
-      c.toast(`Overlay key: ${combo}. It works from the next game you start.`);
+      c.toast(`Overlay key: ${combo}.`);
       c.render();
     };
     window.addEventListener("keydown", onKey, true);
+  });
+  document.getElementById("st-key-safe")?.addEventListener("click", async () => {
+    await set("overlay_key", "Ctrl+Shift+O");
+    c.toast("Overlay key: Ctrl+Shift+O.");
+    c.render();
   });
   document.getElementById("st-key-reset")?.addEventListener("click", async () => {
     await set("overlay_key", "Shift+Tab");

@@ -38,6 +38,7 @@ export type Settings = {
   text_size?: number;
   overlay_opacity?: number;
   overlay_clock?: boolean;
+  overlay_always?: boolean;
   share_activity?: boolean;
   chat_sounds?: boolean;
   download_dir?: string;

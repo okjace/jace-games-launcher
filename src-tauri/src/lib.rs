@@ -74,6 +74,33 @@ fn toggle_overlay(app: &AppHandle) {
     let _ = o.set_focus();
 }
 
+/// Holds the overlay key when it should be: the overlay is on, and either "always" is on
+/// or a game the launcher started is running. Lets it go otherwise (so the key works normally).
+fn sync_overlay_key(app: &AppHandle) {
+    let s = library::load(app).settings;
+    let state = app.state::<AppState>();
+    let Ok(mut p) = state.playing.lock() else { return };
+    let want = (s.overlay_on && (s.overlay_always || p.game.is_some())).then(|| s.overlay_key.clone());
+    if p.shortcut == want {
+        return;
+    }
+    if let Some(old) = p.shortcut.take() {
+        let _ = app.global_shortcut().unregister(old.as_str());
+    }
+    if let Some(k) = want {
+        if app.global_shortcut().register(k.as_str()).is_ok() {
+            p.shortcut = Some(k);
+        }
+    }
+}
+
+/// After settings change (overlay on/off, its key, "always").
+#[tauri::command]
+fn overlay_sync(app: AppHandle) -> bool {
+    sync_overlay_key(&app);
+    app.state::<AppState>().playing.lock().map(|p| p.shortcut.is_some()).unwrap_or(false)
+}
+
 #[tauri::command]
 fn library_get(app: AppHandle) -> Data {
     library::load(&app)
@@ -254,14 +281,10 @@ fn play(app: AppHandle, id: String) -> Result<(), String> {
             g.playtime += seconds;
         }
         let _ = library::save(&app, &data);
-        let state = app.state::<AppState>();
-        let shortcut = state.playing.lock().ok().and_then(|mut p| {
+        if let Ok(mut p) = app.state::<AppState>().playing.lock() {
             p.game = None;
-            p.shortcut.take()
-        });
-        if let Some(s) = shortcut {
-            let _ = app.global_shortcut().unregister(s.as_str());
         }
+        sync_overlay_key(&app);
         if let Some(o) = app.get_webview_window("overlay") {
             let _ = o.hide();
         }
@@ -272,11 +295,8 @@ fn play(app: AppHandle, id: String) -> Result<(), String> {
         let state = app.state::<AppState>();
         let mut p = state.playing.lock().map_err(|e| e.to_string())?;
         p.game = Some((game.id.clone(), game.name.clone(), library::now()));
-        // The overlay key only belongs to the launcher while a game is running.
-        if settings.overlay_on && p.shortcut.is_none() && app.global_shortcut().register(settings.overlay_key.as_str()).is_ok() {
-            p.shortcut = Some(settings.overlay_key.clone());
-        }
         drop(p);
+        sync_overlay_key(&app);
         let _ = app.emit("game-started", NowPlaying { id: game.id.clone(), name: game.name.clone(), started: library::now() });
         if settings.hide_while_playing {
             if let Some(w) = main_window(&app) {
@@ -406,6 +426,7 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             let _ = tray.build(app);
+            sync_overlay_key(app.handle());
             // Started with the computer (--minimized), or set to start hidden: stay in the tray.
             let s = library::load(app.handle()).settings;
             if std::env::args().any(|a| a == "--minimized") || s.start_minimized {
@@ -448,6 +469,7 @@ pub fn run() {
             update_install,
             notify,
             overlay_command,
+            overlay_sync,
             check_shortcut,
             open_data_folder,
             play,
