@@ -100,7 +100,8 @@ export function settingsHtml(c: Ctx): string {
 
     <section class="panel"><h3>Updates</h3>
       ${check("check_updates", "Tell me when a new version of the launcher is out")}
-      <p class="muted small">Jace Games Launcher ${esc(c.version)}.</p>
+      <div class="row"><button class="btn" id="st-check">Check for updates</button><span class="muted small">You have version ${esc(c.version)}.</span></div>
+      <p class="muted small">When a new version is out you'll get a notification, and it installs with one click.</p>
     </section>
 
     ${c.extra}
@@ -219,6 +220,16 @@ export function wireSettings(c: Ctx) {
   document.getElementById("st-dir-reset")?.addEventListener("click", async () => {
     await set("download_dir", "");
     c.render();
+  });
+  document.getElementById("st-check")?.addEventListener("click", (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    b.disabled = true;
+    b.textContent = "Checking…";
+    document.documentElement.dispatchEvent(new CustomEvent("check-updates"));
+    setTimeout(() => {
+      b.disabled = false;
+      b.textContent = "Check for updates";
+    }, 2500);
   });
   document.getElementById("st-data")?.addEventListener("click", () => void invoke("open_data_folder").catch((e) => c.toast(String(e), true)));
   document.getElementById("st-reset")?.addEventListener("click", async () => {

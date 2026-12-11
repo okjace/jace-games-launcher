@@ -189,3 +189,5 @@ input[type="range"] { accent-color: var(--accent); padding: 0; border: 0; }
 .calm *, .calm *::before, .calm *::after { transition: none !important; animation: none !important; }
 .gp .row.tight { flex-wrap: nowrap; }
 .gp .row.tight input { flex: 1; width: auto; min-width: 0; margin: 0; }
+.update { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 480px; z-index: 8; }
+.dl-bar.inline { display: inline-block; width: 120px; vertical-align: middle; }

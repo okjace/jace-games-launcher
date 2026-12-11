@@ -6,6 +6,7 @@ mod detect;
 mod downloads;
 mod games_site;
 mod system;
+mod updater;
 mod launch;
 mod library;
 mod oneclient;
@@ -20,6 +21,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 
 /// The game running now (only ones the launcher started and can follow).
 #[derive(Default)]
@@ -147,6 +149,24 @@ fn download_game(app: AppHandle, spec: downloads::Spec) -> Result<(), String> {
 #[tauri::command]
 fn default_download_dir() -> String {
     downloads::default_dir().to_string_lossy().into()
+}
+
+/// Is there a newer launcher? (the Settings button and the check on start)
+#[tauri::command]
+async fn update_check() -> Result<updater::Update, String> {
+    tauri::async_runtime::spawn_blocking(updater::check).await.map_err(|e| e.to_string())?
+}
+
+/// Downloads and installs the update, then restarts (progress comes as "update-progress").
+#[tauri::command]
+fn update_install(app: AppHandle) {
+    updater::install(app);
+}
+
+/// A desktop notification (used for "an update is available").
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) {
+    let _ = app.notification().builder().title(title).body(body).show();
 }
 
 #[tauri::command]
@@ -338,6 +358,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -401,6 +422,9 @@ pub fn run() {
             download_game,
             default_download_dir,
             set_autostart,
+            update_check,
+            update_install,
+            notify,
             check_shortcut,
             open_data_folder,
             play,

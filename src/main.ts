@@ -306,6 +306,7 @@ function render() {
     }</main></div>
     <div id="update"></div>`;
   wire();
+  updateBanner();
   void showPlaying();
 }
 
@@ -512,23 +513,60 @@ function signInView(note = "") {
 
 // ---------- updates ----------
 
-async function checkUpdate() {
+type UpdateInfo = { current: string; latest: string; available: boolean; notes: string; page: string; file: string | null };
+/** The update waiting to be installed (shown as a banner), and how installing it is going. */
+let update: UpdateInfo | null = null;
+let updateState: { state: string; got: number; total: number; error?: string | null } | null = null;
+
+function updateBanner() {
+  const el = document.getElementById("update");
+  if (!el) return;
+  if (!update?.available) return void (el.innerHTML = "");
+  const st = updateState;
+  const pct = st?.total ? Math.round((st.got / st.total) * 100) : 0;
+  const body =
+    st?.state === "downloading"
+      ? `Downloading ${esc(update.latest)}… <span class="dl-bar inline"><i style="width:${st.total ? pct : 30}%"></i></span>`
+      : st?.state === "installing"
+        ? "Installing the update…"
+        : st?.state === "restarting"
+          ? "Restarting with the new version…"
+          : `Jace Games Launcher ${esc(update.latest)} is out.${st?.state === "error" ? ` <span class="error">${esc(st.error ?? "")}</span>` : ""}
+             <button class="btn small primary" id="up-now">${st?.state === "error" ? "Try again" : "Update now"}</button>
+             <button class="link" id="up-notes">What's new</button><button class="link" id="up-later">Later</button>`;
+  el.innerHTML = `<div class="update">${body}</div>`;
+  document.getElementById("up-now")?.addEventListener("click", () => {
+    updateState = { state: "downloading", got: 0, total: 0 };
+    updateBanner();
+    void invoke("update_install");
+  });
+  document.getElementById("up-notes")?.addEventListener("click", () => update && void api.open(update.page));
+  document.getElementById("up-later")?.addEventListener("click", () => (el.innerHTML = ""));
+}
+
+/** Checks for a newer launcher; tells you with a banner and (once per version) a desktop notification. */
+async function checkUpdate(fromButton = false): Promise<UpdateInfo | null> {
   try {
-    const [info, r] = await Promise.all([api.info(), fetch(`https://api.github.com/repos/${REPO}/releases/latest`)]);
-    if (!r.ok) return;
-    const rel = await r.json();
-    const latest = String(rel.tag_name ?? "").replace(/^v/, "");
-    const newer = (a: string, b: string) => {
-      const x = a.split(".").map(Number), y = b.split(".").map(Number);
-      for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
-      return false;
-    };
-    if (latest && newer(latest, info.version)) {
-      const el = document.getElementById("update");
-      if (el) el.innerHTML = `<div class="update">Jace Games Launcher ${esc(latest)} is out. <button class="link" id="get-update">Download</button></div>`;
-      document.getElementById("get-update")?.addEventListener("click", () => void api.open(`${GAMES_SITE}/#download`));
+    const u = await invoke<UpdateInfo>("update_check");
+    update = u;
+    updateBanner();
+    if (u.available && !fromButton) {
+      let told = "";
+      try {
+        told = localStorage.getItem("jgl-update-told") ?? "";
+      } catch {}
+      if (told !== u.latest) {
+        void invoke("notify", { title: "An update is available", body: `Jace Games Launcher ${u.latest} is out. Open the launcher to update.` });
+        try {
+          localStorage.setItem("jgl-update-told", u.latest);
+        } catch {}
+      }
     }
-  } catch {}
+    return u;
+  } catch (e) {
+    if (fromButton) toast(String(e), true);
+    return null;
+  }
 }
 
 // ---------- start ----------
@@ -590,7 +628,21 @@ async function openLibrary() {
     void showPlaying();
     void sendPresence((await api.nowPlaying().catch(() => null))?.name ?? null, data.settings.share_activity !== false);
   });
-  if (data.settings.check_updates !== false) window.setTimeout(() => void checkUpdate(), 4000);
+  // Updates: a check soon after opening, then every 6 hours (Settings can turn this off).
+  void listen<{ state: string; got: number; total: number; error?: string | null }>("update-progress", (e) => {
+    updateState = e.payload;
+    updateBanner();
+    if (e.payload.state === "error") toast(e.payload.error ?? "The update didn't work.", true);
+  });
+  if (data.settings.check_updates !== false) {
+    window.setTimeout(() => void checkUpdate(), 4000);
+    window.setInterval(() => data.settings.check_updates !== false && void checkUpdate(), 6 * 3600_000);
+  }
+  document.documentElement.addEventListener("check-updates", async () => {
+    const u = await checkUpdate(true);
+    if (u && !u.available) toast(`You have the newest version (${u.current}).`);
+    if (u?.available) toast(`Version ${u.latest} is out. Use Update now at the bottom right.`);
+  });
 }
 
 void start();
