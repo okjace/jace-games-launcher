@@ -16,9 +16,12 @@ async function draw() {
   const [p, d] = await Promise.all([api.nowPlaying().catch(() => null), api.library().catch(() => null)]);
   data = d;
   const now = new Date();
+  // Settings: how dark the overlay is, and whether it shows the clock.
+  document.body.style.background = `rgba(8, 10, 14, ${Math.min(95, Math.max(50, d?.settings.overlay_opacity ?? 82)) / 100})`;
+  const clock = d?.settings.overlay_clock !== false;
   const mins = p ? Math.max(0, Math.floor((Date.now() / 1000 - p.started) / 60)) : 0;
   el.innerHTML = `<div class="ov-wrap">
-    <div class="ov-top"><div class="brand"><span class="logo">J</span> Jace <b>Games</b> overlay</div><div class="ov-clock">${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div><button class="btn" id="ov-close">Back to game (Esc)</button></div>
+    <div class="ov-top"><div class="brand"><span class="logo">J</span> Jace <b>Games</b> overlay</div>${clock ? `<div class="ov-clock">${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>` : `<div class="ov-clock"></div>`}<button class="btn" id="ov-close">Back to game (Esc)</button></div>
     <div class="ov-grid">
       <section class="panel"><h3>Now playing</h3>${p ? `<p class="ov-game">${esc(p.name)}</p><p class="muted">${mins < 1 ? "Just started" : `${mins} min this session`}</p>` : `<p class="muted">Nothing running from the launcher.</p>`}</section>
       <section class="panel"><h3>Notes</h3><textarea id="ov-notes" placeholder="Codes, tips, what to do next…">${esc(d?.settings.notes ?? "")}</textarea></section>

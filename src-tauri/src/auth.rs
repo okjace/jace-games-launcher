@@ -59,6 +59,11 @@ fn store(app: &AppHandle, s: &Saved) -> Result<(), String> {
     Ok(())
 }
 
+/// The saved Jace access token (for game.jace.company's API).
+pub fn token(app: &AppHandle) -> Option<String> {
+    load(app).map(|s| s.token)
+}
+
 /// Whether an account is saved (the real check with Jace happens when the launcher opens).
 pub fn signed_in(app: &AppHandle) -> bool {
     load(app).is_some()

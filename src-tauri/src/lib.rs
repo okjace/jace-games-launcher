@@ -3,6 +3,9 @@
 
 mod auth;
 mod detect;
+mod downloads;
+mod games_site;
+mod system;
 mod launch;
 mod library;
 mod oneclient;
@@ -115,6 +118,52 @@ async fn rate_games(app: AppHandle) -> Result<Data, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// game.jace.company: your Jace Games profile and publishing (with your Jace sign-in).
+#[tauri::command]
+async fn games_call(app: AppHandle, method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || games_site::call(&app, &method, &path, body)).await.map_err(|e| e.to_string())?
+}
+
+/// Uploads a picture from this computer to game.jace.company; returns its path.
+#[tauri::command]
+async fn games_upload(app: AppHandle, file: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || games_site::upload_picture(&app, &file)).await.map_err(|e| e.to_string())?
+}
+
+/// Downloads a store game (progress comes as "download-progress" events).
+#[tauri::command]
+fn download_game(app: AppHandle, spec: downloads::Spec) -> Result<(), String> {
+    if !auth::signed_in(&app) {
+        return Err("Sign in with Jace to download games.".into());
+    }
+    let s = library::load(&app).settings;
+    let dir = if s.download_dir.trim().is_empty() { downloads::default_dir() } else { std::path::PathBuf::from(s.download_dir.trim()) };
+    downloads::start(app, spec, dir);
+    Ok(())
+}
+
+#[tauri::command]
+fn default_download_dir() -> String {
+    downloads::default_dir().to_string_lossy().into()
+}
+
+#[tauri::command]
+fn set_autostart(on: bool) -> Result<(), String> {
+    system::set_autostart(on)
+}
+
+#[tauri::command]
+fn check_shortcut(key: String) -> bool {
+    system::shortcut_ok(&key)
+}
+
+/// Opens the launcher's data folder (library, settings, account) in the file manager.
+#[tauri::command]
+fn open_data_folder(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    launch::open(&dir.to_string_lossy())
 }
 
 /// Jace Social: connected?
@@ -314,12 +363,20 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             let _ = tray.build(app);
+            // Started with the computer (--minimized), or set to start hidden: stay in the tray.
+            let s = library::load(app.handle()).settings;
+            if std::env::args().any(|a| a == "--minimized") || s.start_minimized {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the overlay just hides it.
+            // Closing the overlay just hides it; so does closing the launcher with "keep in the tray" on.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "overlay" {
+                let to_tray = window.label() == "main" && library::load(window.app_handle()).settings.close_to_tray;
+                if window.label() == "overlay" || to_tray {
                     api.prevent_close();
                     let _ = window.hide();
                 }
@@ -339,6 +396,13 @@ pub fn run() {
             social_connect,
             social_disconnect,
             social_call,
+            games_call,
+            games_upload,
+            download_game,
+            default_download_dir,
+            set_autostart,
+            check_shortcut,
+            open_data_folder,
             play,
             now_playing,
             overlay_toggle,

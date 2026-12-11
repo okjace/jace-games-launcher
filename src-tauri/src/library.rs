@@ -71,6 +71,87 @@ pub struct Settings {
     /// What the content filter hides: "off", "mature" (adult games) or "strict" (adult and violent games).
     #[serde(default = "default_filter")]
     pub filter: String,
+    /// A 4-8 digit PIN needed to change the content filter (empty = none). Stored as given; it's a speed bump for kids, not security.
+    #[serde(default)]
+    pub filter_pin: String,
+
+    // Startup and the window
+    #[serde(default)]
+    pub start_with_system: bool,
+    #[serde(default)]
+    pub start_minimized: bool,
+    /// Closing the window keeps the launcher in the tray instead of quitting.
+    #[serde(default)]
+    pub close_to_tray: bool,
+    #[serde(default = "default_tab")]
+    pub start_tab: String,
+
+    // Library
+    /// "name", "recent" or "playtime"
+    #[serde(default = "default_sort")]
+    pub sort: String,
+    /// "small", "medium" or "large"
+    #[serde(default = "default_size")]
+    pub tile_size: String,
+    #[serde(default = "yes")]
+    pub show_playtime: bool,
+    #[serde(default)]
+    pub confirm_play: bool,
+
+    // Look
+    /// "green", "blue", "purple", "orange" or "pink"
+    #[serde(default = "default_accent")]
+    pub accent: String,
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(default)]
+    pub reduce_motion: bool,
+    /// 90-130 (%)
+    #[serde(default = "default_zoom")]
+    pub text_size: u32,
+
+    // Overlay
+    #[serde(default = "default_opacity")]
+    pub overlay_opacity: u32,
+    #[serde(default = "yes")]
+    pub overlay_clock: bool,
+
+    // Friends
+    /// Friends see that you're in the launcher and what you're playing.
+    #[serde(default = "yes")]
+    pub share_activity: bool,
+    #[serde(default = "yes")]
+    pub chat_sounds: bool,
+
+    // Downloads
+    /// Where downloaded games go (empty = Downloads/Jace Games).
+    #[serde(default)]
+    pub download_dir: String,
+    /// Put downloaded games in the library by themselves.
+    #[serde(default = "yes")]
+    pub auto_add: bool,
+
+    // Updates
+    #[serde(default = "yes")]
+    pub check_updates: bool,
+}
+fn default_tab() -> String {
+    "library".into()
+}
+fn default_sort() -> String {
+    "name".into()
+}
+fn default_size() -> String {
+    "medium".into()
+}
+fn default_accent() -> String {
+    "green".into()
+}
+fn default_zoom() -> u32 {
+    100
+}
+fn default_opacity() -> u32 {
+    82
 }
 fn default_filter() -> String {
     "mature".into()

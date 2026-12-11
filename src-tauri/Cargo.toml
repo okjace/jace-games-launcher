@@ -27,6 +27,8 @@ sha2 = "0.10"
 base64 = "0.22"
 getrandom = "0.3"
 ureq = { version = "3", features = ["json"] }
+# Unpacking downloaded .zip games (deflate only: small).
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # Small and quick: optimise for size, strip symbols, and keep builds fast (no fat LTO).
 [profile.release]

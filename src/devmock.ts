@@ -25,6 +25,9 @@ if (import.meta.env.DEV && !w.__TAURI_INTERNALS__) {
     auth_state: () => (new URLSearchParams(location.search).has("signedout") ? { user: null } : { user: { id: "u1", username: "okjace", picture: null } }),
     auth_sign_in: () => ({ id: "u1", username: "okjace", picture: null }),
     rate_games: () => data,
+    default_download_dir: () => "/home/you/Downloads/Jace Games",
+    check_shortcut: () => true,
+    games_call: (a) => (String(a.path) === "/profiles/me" ? { profile: { username: "okjace", displayName: "okjace", bio: "Making games.", pronouns: "", website: "https://jace.company/", links: [{ label: "GitHub", url: "https://github.com/okjace" }], avatar: null, banner: null, accent: "#6d4fd6", public: true, joined: new Date().toISOString() } } : { ok: true }),
     oneclient_status: () => ({ installed: false, path: null, linked: null, download: "https://github.com/okjace" }),
     social_status: () => !new URLSearchParams(location.search).has("nosocial"),
     social_call: (a) => {

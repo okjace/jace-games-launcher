@@ -2,7 +2,10 @@ import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { closeChat, friendsView, groupsView, primeSocial, profileView, sendPresence, wireSocial } from "./social";
+import { closeChat, friendsView, groupsView, primeSocial, sendPresence, setChatSounds, socialConnected, wireSocial } from "./social";
+import { applyLook, settingsHtml, wireSettings } from "./settings";
+import { gamesProfileView, wireGamesProfile } from "./profile";
+import { invoke } from "@tauri-apps/api/core";
 import { api, esc, hours, newGame, steamArt, type Data, type Found, type Game, type JaceUser, type SetupState, type OneClientStatus } from "./api";
 
 const GAMES_SITE = "https://game.jace.company";
@@ -16,6 +19,7 @@ let selected: string | null = null;
 let query = "";
 let toastTimer = 0;
 let me: JaceUser | null = null;
+let appVersion = "";
 
 // ---------- helpers ----------
 
@@ -99,6 +103,7 @@ async function addProgram() {
 // ---------- playing ----------
 
 async function play(g: Game) {
+  if (data.settings.confirm_play && !confirm(`Start ${g.name}?`)) return;
   if (g.kind === "web") {
     // Browser games open in their own light launcher window.
     const label = `game-${g.id.replace(/[^a-zA-Z0-9-]/g, "")}`;
@@ -119,10 +124,18 @@ async function play(g: Game) {
 
 // ---------- views ----------
 
+/** The library's order, from Settings: name, recently played, or most played. */
+function bySetting(a: Game, b: Game): number {
+  const s = data.settings.sort;
+  if (s === "recent") return (b.last_played ?? 0) - (a.last_played ?? 0) || a.name.localeCompare(b.name);
+  if (s === "playtime") return b.playtime - a.playtime || a.name.localeCompare(b.name);
+  return a.name.localeCompare(b.name);
+}
+
 function sidebar(): string {
   const shown = visibleGames()
     .filter((g) => !query || g.name.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || bySetting(a, b));
   return `<aside class="side">
     <input id="search" class="search" placeholder="Search your games" value="${esc(query)}" aria-label="Search your games" />
     <ul class="list">${
@@ -137,7 +150,7 @@ function libraryView(): string {
   const g = data.games.find((x) => x.id === selected);
   if (!g) {
     const recent = visibleGames().filter((x) => x.last_played).sort((a, b) => (b.last_played ?? 0) - (a.last_played ?? 0)).slice(0, 8);
-    const all = visibleGames().sort((a, b) => a.name.localeCompare(b.name));
+    const all = visibleGames().sort(bySetting);
     const hidden = data.games.length - all.length;
     if (!all.length) {
       return `<div class="empty"><h1>Your library is empty</h1><p class="muted">Bring in your Steam games, Minecraft and anything else you play, or grab a free game from the store.</p>
@@ -156,7 +169,7 @@ function libraryView(): string {
         <button class="btn" id="fav">${g.favorite ? "★ Favorite" : "☆ Favorite"}</button>
         <button class="btn" id="back">All games</button>
       </div>
-      <p class="muted small">${g.kind === "app" ? esc(hours(g.playtime)) : ""}${g.last_played ? `${g.kind === "app" ? " · " : ""}last played ${new Date(g.last_played * 1000).toLocaleDateString()}` : ""}</p>
+      <p class="muted small">${g.kind === "app" && data.settings.show_playtime !== false ? esc(hours(g.playtime)) : ""}${g.last_played ? `${g.kind === "app" ? " · " : ""}last played ${new Date(g.last_played * 1000).toLocaleDateString()}` : ""}</p>
     </div></div>
     <details class="panel"><summary>Game settings</summary>
       <label>Name <input id="g-name" value="${esc(g.name)}" /></label>
@@ -168,7 +181,7 @@ function libraryView(): string {
     </details>`;
 }
 
-type CatalogGame = { id: string; name: string; description: string; rating: string; genre: string; image?: string | null; homepage: string; downloads: Partial<Record<"windows" | "macos" | "linux", string>> };
+type CatalogGame = { id: string; name: string; description: string; rating: string; genre: string; image?: string | null; homepage: string; downloads: Partial<Record<"windows" | "macos" | "linux", string>>; github?: string; assets?: Partial<Record<"windows" | "macos" | "linux", string[]>> };
 let storeCache: { web: Game[]; catalog: CatalogGame[] } | null = null;
 let osName = "linux";
 async function loadStore() {
@@ -204,11 +217,27 @@ function storeView(): string {
       .map((g) => {
         const dl = g.downloads[os];
         return `<div class="card"><div class="art">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}<span>${esc(initials(g.name))}</span></div><b>${esc(g.name)}</b><small>${esc(g.genre)} · ${esc(ratingLabel(g.rating))}</small><small class="desc">${esc(g.description)}</small>
-          <div class="row tight">${dl ? `<button class="btn small primary" data-open="${esc(dl)}">Get (free)</button>` : `<span class="muted small">Not for this computer</span>`}<button class="btn small" data-open="${esc(g.homepage)}">Website</button></div></div>`;
+          <div class="row tight">${downloadButton(g, dl)}<button class="btn small" data-open="${esc(g.homepage)}">Website</button></div></div>`;
       })
       .join("") || `<p class="muted">Nothing here right now.</p>`}</div>
     ${hidden ? `<p class="muted small">${hidden} game${hidden === 1 ? " is" : "s are"} hidden by the content filter (Settings).</p>` : ""}
-    <p class="muted small">After installing a game, add it with <b>Add games → Choose a program</b>.</p>`;
+    <p class="muted small">Downloads go to your downloads folder (Settings). Games that come as a zip or AppImage go straight into your library; installers open for you.</p>`;
+}
+
+/** Store downloads in progress, by game id. */
+const progress = new Map<string, { state: string; got: number; total: number; kind?: string; error?: string }>();
+function downloadButton(g: CatalogGame, dl?: string): string {
+  const p = progress.get(g.id);
+  const os = osName as "windows" | "macos" | "linux";
+  const direct = dl || g.github;
+  if (!dl && !g.github) return `<span class="muted small">Not for this computer</span>`;
+  if (p && ["resolving", "downloading", "unpacking"].includes(p.state)) {
+    const pct = p.total ? Math.round((p.got / p.total) * 100) : 0;
+    return `<span class="dl"><span class="dl-bar"><i style="width:${p.state === "downloading" && p.total ? pct : 100}%"></i></span><small>${p.state === "resolving" ? "Finding the file…" : p.state === "unpacking" ? "Unpacking…" : p.total ? `${pct}%` : `${(p.got / 1048576).toFixed(1)} MB`}</small></span>`;
+  }
+  if (p?.state === "done") return `<span class="muted small">${p.kind === "installed" ? "Downloaded ✓" : p.kind === "installer" ? "Installer opened" : "Saved ✓"}</span>`;
+  void os;
+  return direct ? `<button class="btn small primary" data-download="${esc(g.id)}">${p?.state === "error" ? "Try again" : "Download (free)"}</button>` : "";
 }
 const ratingLabel = (r: string) => ({ everyone: "Everyone", teen: "Teen", mature: "Mature", violent: "Violent" })[r] ?? "Not rated";
 
@@ -253,31 +282,17 @@ function minecraftPanel(): string {
 }
 
 function settingsView(): string {
-  const s = data.settings;
-  return `<h1>Settings</h1>
-    <div class="panel">
-      <label class="check"><input type="checkbox" id="s-overlay" ${s.overlay_on ? "checked" : ""} /> In-game overlay</label>
-      <label>Overlay key <input id="s-key" value="${esc(s.overlay_key)}" /></label>
-      <p class="muted small">The key only belongs to the launcher while a game it started is running. Works best with games in windowed or borderless mode.</p>
-      <label class="check"><input type="checkbox" id="s-hide" ${s.hide_while_playing ? "checked" : ""} /> Hide the launcher while playing</label>
-      <label class="check"><input type="checkbox" id="s-steam" ${s.auto_steam ? "checked" : ""} /> Find new Steam games when the launcher opens</label>
-      <label>Content filter <select id="s-filter">
-        <option value="mature" ${s.filter === "mature" || !s.filter ? "selected" : ""}>Hide adult games (default)</option>
-        <option value="strict" ${s.filter === "strict" ? "selected" : ""}>Hide adult and violent games</option>
-        <option value="off" ${s.filter === "off" ? "selected" : ""}>Show everything</option>
-      </select></label>
-      <p class="muted small">Steam games are rated from their Steam age rating and content notes. Hidden games stay installed; they just don't show.</p>
-      <button class="btn primary" id="s-save">Save</button>
-    </div>
-    ${minecraftPanel()}
-    <div class="panel"><h3>Jace account</h3><p class="muted">Signed in as <b>${esc(me?.username ?? "")}</b>. You need a Jace account to use the launcher and its store.</p><button class="btn" id="sign-out">Sign out</button></div>
-    <div class="panel"><h3>About</h3><p class="muted" id="about">Jace Games Launcher</p>
-      <div class="row"><button class="btn" data-open="https://github.com/${REPO}">Source on GitHub</button><button class="btn" data-open="${GAMES_SITE}">game.jace.company</button></div></div>`;
+  const social = socialConnected();
+  const extra = `${minecraftPanel()}
+    <section class="panel"><h3>Jace Social</h3><p class="muted">${social ? "Connected: friends, groups and chat work in the launcher." : "Not connected. Connect it from the Friends tab."}</p>${social ? `<button class="btn" id="so-disconnect">Disconnect Jace Social</button>` : `<button class="btn" data-tab="friends">Go to Friends</button>`}</section>
+    <section class="panel"><h3>Jace account</h3><p class="muted">Signed in as <b>${esc(me?.username ?? "")}</b>. You need a Jace account to use the launcher and its store.</p><button class="btn" id="sign-out">Sign out</button></section>
+    <section class="panel"><h3>About</h3><p class="muted" id="about">Jace Games Launcher</p>
+      <div class="row"><button class="btn" data-open="https://github.com/${REPO}">Source on GitHub</button><button class="btn" data-open="${GAMES_SITE}">game.jace.company</button><button class="btn" data-open="${GAMES_SITE}/publish">Publish a game</button></div></section>`;
+  return settingsHtml({ data, save, toast, render, extra, version: appVersion });
 }
 
 function render() {
   const tabs: [typeof tab, string][] = [["library", "Library"], ["store", "Store"], ["friends", "Friends"], ["groups", "Groups"], ["add", "Add games"], ["settings", "Settings"]];
-  const social = tab === "friends" || tab === "groups" || tab === "profile";
   // A chat belongs to the tab it was opened in.
   if (tab !== lastTab) closeChat();
   lastTab = tab;
@@ -286,8 +301,8 @@ function render() {
       <nav>${tabs.map(([t, l]) => `<button data-tab="${t}" class="${tab === t ? "on" : ""}">${l}</button>`).join("")}</nav>
       <div id="playing" class="playing" data-tauri-drag-region></div>${me ? `<button class="me ${tab === "profile" ? "on" : ""}" data-tab="profile" title="Your profile">${me.picture ? `<img src="${esc(me.picture)}" alt="" />` : `<span class="logo">${esc(me.username[0]?.toUpperCase() ?? "J")}</span>`}${esc(me.username)}</button>` : ""}
       <div class="win"><button id="w-min" title="Minimize" aria-label="Minimize">&#8211;</button><button id="w-max" title="Maximize" aria-label="Maximize">&#9633;</button><button id="w-close" class="x" title="Close" aria-label="Close">&#10005;</button></div></header>
-    <div class="body">${tab === "library" ? sidebar() : ""}<main class="main ${social ? "flush" : ""}">${
-      tab === "library" ? libraryView() : tab === "store" ? storeView() : tab === "friends" ? friendsView(render) : tab === "groups" ? groupsView(render) : tab === "profile" ? profileView(render, stats) : tab === "add" ? addView() : settingsView()
+    <div class="body">${tab === "library" ? sidebar() : ""}<main class="main ${tab === "friends" || tab === "groups" ? "flush" : ""}">${
+      tab === "library" ? libraryView() : tab === "store" ? storeView() : tab === "friends" ? friendsView(render) : tab === "groups" ? groupsView(render) : tab === "profile" ? gamesProfileView(render, stats) : tab === "add" ? addView() : settingsView()
     }</main></div>
     <div id="update"></div>`;
   wire();
@@ -395,15 +410,22 @@ function wire() {
       render();
     }),
   );
-  $("s-save")?.addEventListener("click", async () => {
-    data.settings.overlay_on = $<HTMLInputElement>("s-overlay")!.checked;
-    data.settings.overlay_key = $<HTMLInputElement>("s-key")!.value.trim() || "Shift+Tab";
-    data.settings.hide_while_playing = $<HTMLInputElement>("s-hide")!.checked;
-    data.settings.auto_steam = $<HTMLInputElement>("s-steam")!.checked;
-    data.settings.filter = $<HTMLSelectElement>("s-filter")!.value;
-    await save();
-    toast("Settings saved.");
-  });
+  if (tab === "settings") wireSettings({ data, save, toast, render, extra: "", version: appVersion });
+  if (tab === "profile") wireGamesProfile(render);
+  root.querySelectorAll<HTMLElement>("[data-download]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const g = storeCache?.catalog.find((x) => x.id === b.dataset.download);
+      if (!g) return;
+      const os = osName as "windows" | "macos" | "linux";
+      progress.set(g.id, { state: "resolving", got: 0, total: 0 });
+      render();
+      void invoke("download_game", { spec: { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage } }).catch((e) => {
+        progress.set(g.id, { state: "error", got: 0, total: 0, error: String(e) });
+        toast(String(e), true);
+        render();
+      });
+    }),
+  );
   $("sign-out")?.addEventListener("click", async () => {
     await api.signOut();
     me = null;
@@ -525,12 +547,37 @@ let presenceTimer = 0;
 let lastTab: Tab = "library";
 async function openLibrary() {
   data = await api.library();
-  osName = (await api.info().catch(() => ({ os: "linux" }))).os;
+  const info = await api.info().catch(() => ({ os: "linux", version: "" }));
+  osName = info.os;
+  appVersion = info.version;
+  applyLook(data.settings);
+  setChatSounds(data.settings.chat_sounds !== false);
+  tab = (["library", "store", "friends"].includes(data.settings.start_tab ?? "") ? data.settings.start_tab : "library") as Tab;
+  document.documentElement.addEventListener("settings-changed", () => {
+    applyLook(data.settings);
+    setChatSounds(data.settings.chat_sounds !== false);
+  });
+  // Store downloads: progress, and games that can go straight in the library.
+  void listen<{ id: string; state: string; got: number; total: number; run?: string; kind?: string; error?: string }>("download-progress", async (e) => {
+    const p = e.payload;
+    progress.set(p.id, { state: p.state, got: p.got, total: p.total, kind: p.kind, error: p.error });
+    const g = storeCache?.catalog.find((x) => x.id === p.id);
+    if (p.state === "error") toast(`${g?.name ?? "Download"}: ${p.error}`, true);
+    if (p.state === "page") toast(`${g?.name ?? "That game"} doesn't have a direct download, so its download page opened in your browser.`);
+    if (p.state === "done" && g) {
+      if (p.kind === "installed" && p.run && data.settings.auto_add !== false) {
+        data = await api.add([newGame({ id: `store-${g.id}`, name: g.name, kind: "app", target: p.run, source: "store", image: g.image ?? null, rating: g.rating })]);
+        toast(`${g.name} is in your library. Have fun!`);
+      } else if (p.kind === "installer") toast(`${g.name}'s installer opened. When it's done, add the game with Add games → Choose a program.`);
+      else toast(`${g.name} was saved to your downloads folder.`);
+    }
+    if (tab === "store" || p.state === "done") render();
+  });
   render();
   void api.rateGames().then((d) => ((data = d), render())).catch(() => {});
   // Friends see you're in the launcher (or what you're playing), every 2 minutes.
   primeSocial(() => tab === "friends" || tab === "groups" || tab === "profile" ? render() : void 0);
-  const tell = async () => sendPresence((await api.nowPlaying().catch(() => null))?.name ?? null);
+  const tell = async () => sendPresence((await api.nowPlaying().catch(() => null))?.name ?? null, data.settings.share_activity !== false);
   window.setTimeout(() => void tell(), 3000);
   clearInterval(presenceTimer);
   presenceTimer = window.setInterval(() => void tell(), 120_000);
@@ -541,9 +588,9 @@ async function openLibrary() {
   });
   void listen("game-started", async () => {
     void showPlaying();
-    void sendPresence((await api.nowPlaying().catch(() => null))?.name ?? null);
+    void sendPresence((await api.nowPlaying().catch(() => null))?.name ?? null, data.settings.share_activity !== false);
   });
-  window.setTimeout(() => void checkUpdate(), 4000);
+  if (data.settings.check_updates !== false) window.setTimeout(() => void checkUpdate(), 4000);
 }
 
 void start();

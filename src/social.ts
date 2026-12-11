@@ -24,6 +24,29 @@ let messages: Message[] = [];
 let people = new Map<string, Person>();
 let note = "";
 let poll = 0;
+let sounds = true;
+/** Turns the new-message sound on or off (Settings). */
+export function setChatSounds(on: boolean) {
+  sounds = on;
+}
+/** A short, soft two-note sound for a new message. */
+function ding() {
+  try {
+    const ac = new AudioContext();
+    [880, 1320].forEach((f, i) => {
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, ac.currentTime + i * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.08, ac.currentTime + i * 0.09 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + i * 0.09 + 0.25);
+      o.connect(g).connect(ac.destination);
+      o.start(ac.currentTime + i * 0.09);
+      o.stop(ac.currentTime + i * 0.09 + 0.3);
+    });
+    setTimeout(() => void ac.close(), 800);
+  } catch {}
+}
 
 const nameOf = (p?: Person | null) => (p ? p.display_name || p.name || (p.handle ? `@${p.handle}` : "") || p.username || "Someone" : "Someone");
 const idOf = (p: Person) => p.uuid;
@@ -69,7 +92,9 @@ async function loadMessages(rerender: () => void) {
     for (const p of Array.isArray(ppl) ? ppl : Object.values(ppl)) people.set(p.uuid, p);
     const fresh = r.messages ?? [];
     const changed = fresh.length !== messages.length || fresh[fresh.length - 1]?.id !== messages[messages.length - 1]?.id;
+    const before = messages.length;
     messages = fresh;
+    if (changed && before > 0 && sounds && fresh[fresh.length - 1] && (typeof fresh[fresh.length - 1].sender === "string" ? fresh[fresh.length - 1].sender : (fresh[fresh.length - 1].sender as Person | undefined)?.uuid) !== me?.uuid) ding();
     if (changed) rerender();
     if (c.kind === "dm") void call("POST", "/messages/read", { with: c.id }).catch(() => {});
     else void call("POST", `/channels/${encodeURIComponent(c.id)}/read`, {}).catch(() => {});
@@ -248,9 +273,10 @@ export function wireSocial(rerender: () => void, toast: (t: string, bad?: boolea
 }
 
 /** Tells friends you're in the launcher, or what you're playing (every 2 minutes while it's open). */
-export async function sendPresence(playing: string | null) {
+export async function sendPresence(playing: string | null, share = true) {
   if (!connected) return;
-  const activity = playing ? { type: "playing", details: playing, app: "Jace Games Launcher" } : { type: "launcher", app: "Jace Games Launcher" };
+  // Not sharing: tell Jace Social nothing about this launcher (null = offline here).
+  const activity = !share ? null : playing ? { type: "playing", details: playing, app: "Jace Games Launcher" } : { type: "launcher", app: "Jace Games Launcher" };
   await call("POST", "/presence", { activity }).catch(() => {});
 }
 export function socialConnected() {
