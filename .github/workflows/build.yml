@@ -1,10 +1,11 @@
 name: Build
 
-# Every push builds all systems (download them from the run's Artifacts).
-# A tag like v0.1.0 also makes a GitHub release with the installers the website links to.
+# A tag like v0.2.1 builds every system and makes a GitHub release with the installers the
+# website links to. Pull requests build too. For a test build of main without a release,
+# use "Run workflow" on the Actions page (download the files from the run's Artifacts).
+# (Pushes to main don't build: the version tag that follows would build the same commit twice.)
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
