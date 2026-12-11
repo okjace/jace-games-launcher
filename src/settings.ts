@@ -35,6 +35,7 @@ const DEFAULTS: Partial<Record<keyof Settings, unknown>> = {
   auto_steam: true,
 };
 let recording = false;
+let overlayCmd = "";
 let defaultDir = "";
 
 const check = (key: keyof Settings, label: string, hint = "") =>
@@ -44,6 +45,7 @@ const pick = (key: keyof Settings, label: string, options: [string, string][]) =
 
 export function settingsHtml(c: Ctx): string {
   if (!defaultDir) void invoke<string>("default_download_dir").then((d) => ((defaultDir = d), c.render()));
+  if (!overlayCmd) void invoke<string>("overlay_command").then((d) => ((overlayCmd = d), c.render()));
   const s = c.data.settings;
   return `<h1>Settings</h1>
     <div class="settings">
@@ -76,6 +78,9 @@ export function settingsHtml(c: Ctx): string {
       <p class="muted small">Press it while a game you started from the launcher is running. The launcher only takes the key during a game. Works best with games in windowed or borderless mode.</p>
       <label>Overlay darkness <input type="range" min="50" max="95" step="5" data-set="overlay_opacity" data-type="num" /></label>
       ${check("overlay_clock", "Show the clock in the overlay")}
+      <div class="row"><button class="btn small" id="st-ov-test">Open the overlay now</button></div>
+      <p class="muted small">If the key does nothing in a game (some Linux desktops, like Wayland ones, don't let apps catch keys), add a keyboard shortcut in your system's settings that runs this command:</p>
+      <div class="row tight"><input id="st-ov-cmd" value="${esc(overlayCmd)}" readonly /><button class="btn small" id="st-ov-copy">Copy</button></div>
     </section>
 
     <section class="panel"><h3>Friends and chat</h3>
@@ -220,6 +225,15 @@ export function wireSettings(c: Ctx) {
   document.getElementById("st-dir-reset")?.addEventListener("click", async () => {
     await set("download_dir", "");
     c.render();
+  });
+  document.getElementById("st-ov-test")?.addEventListener("click", () => void invoke("overlay_toggle"));
+  document.getElementById("st-ov-copy")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(overlayCmd);
+      c.toast("Copied. Paste it as the command for a new shortcut in your system's keyboard settings.");
+    } catch {
+      (document.getElementById("st-ov-cmd") as HTMLInputElement | null)?.select();
+    }
   });
   document.getElementById("st-check")?.addEventListener("click", (e) => {
     const b = e.currentTarget as HTMLButtonElement;

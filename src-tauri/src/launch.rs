@@ -51,7 +51,14 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
         }
         Kind::Steam => {
             open(&format!("steam://rungameid/{}", game.target))?;
-            Ok(false)
+            // Follow it if we can spot it running from its folder (for the overlay key and playtime).
+            match game.cwd.clone().filter(|c| std::path::Path::new(c).is_dir()) {
+                Some(folder) => {
+                    std::thread::spawn(move || follow_folder(&folder, done));
+                    Ok(true)
+                }
+                None => Ok(false),
+            }
         }
         Kind::Link => {
             open(&game.target)?;
@@ -60,6 +67,37 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
         // Web games open in a launcher window (the page does that).
         Kind::Web => Ok(false),
     }
+}
+
+/// Waits (up to 2 minutes) for a process running from `folder` (its program, or for Proton
+/// games its command line), then until it and any others from there have closed.
+fn follow_folder(folder: &str, done: impl FnOnce(u64)) {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let folder = std::fs::canonicalize(folder).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| folder.to_string());
+    let Ok(mut sys) = System::new() else { return done(0) };
+    let refresh = ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet);
+    let running = |sys: &mut System| {
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
+        sys.processes().values().any(|p| {
+            p.exe().map(|e| e.to_string_lossy().starts_with(&folder)).unwrap_or(false) || p.cmd().iter().any(|a| a.to_string_lossy().contains(&folder))
+        })
+    };
+    let waited = Instant::now();
+    while !running(&mut sys) {
+        if waited.elapsed().as_secs() > 120 {
+            return done(0);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    let started = Instant::now();
+    // Still running? (checked every few seconds; a short gap between processes, like a game's
+    // launcher handing over to the game, doesn't count as closing)
+    let mut gone = 0;
+    while gone < 3 {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        gone = if running(&mut sys) { 0 } else { gone + 1 };
+    }
+    done(started.elapsed().as_secs().saturating_sub(9));
 }
 
 /// Opens a link with whatever handles it (Steam, another launcher, the browser).

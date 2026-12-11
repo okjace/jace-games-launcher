@@ -5,6 +5,7 @@ mod auth;
 mod detect;
 mod downloads;
 mod games_site;
+mod instance;
 mod system;
 mod updater;
 mod launch;
@@ -61,7 +62,10 @@ fn toggle_overlay(app: &AppHandle) {
         return;
     }
     let monitor = main_window(app).and_then(|w| w.current_monitor().ok().flatten()).or_else(|| o.primary_monitor().ok().flatten());
-    if let Some(m) = monitor {
+    if cfg!(target_os = "linux") {
+        // Wayland ignores where a window asks to go, so cover the screen with fullscreen.
+        let _ = o.set_fullscreen(true);
+    } else if let Some(m) = monitor {
         let _ = o.set_position(*m.position());
         let _ = o.set_size(*m.size());
     }
@@ -167,6 +171,12 @@ fn update_install(app: AppHandle) {
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) {
     let _ = app.notification().builder().title(title).body(body).show();
+}
+
+/// The command that opens the overlay, for a keyboard shortcut in the system's settings.
+#[tauri::command]
+fn overlay_command() -> String {
+    instance::overlay_command()
 }
 
 #[tauri::command]
@@ -354,8 +364,20 @@ fn library_add(app: AppHandle, games: Vec<Game>) -> Result<Data, String> {
 
 pub fn run() {
     let uninstall = std::env::args().any(|a| a == "--uninstall");
+    // A newer (or different) copy closes an older running one and carries on.
+    if !uninstall {
+        instance::take_over();
+    }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        // Opening the launcher again brings it to the front; "--overlay" opens the overlay instead
+        // (for a keyboard shortcut set in the system's settings, where apps can't grab keys, like Wayland).
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|a| a == "--overlay") {
+                toggle_overlay(app);
+            } else {
+                show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -425,6 +447,7 @@ pub fn run() {
             update_check,
             update_install,
             notify,
+            overlay_command,
             check_shortcut,
             open_data_folder,
             play,

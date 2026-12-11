@@ -1,6 +1,6 @@
 [package]
 name = "jace-games-launcher"
-version = "0.2.0"
+version = "0.2.1"
 description = "Jace Games Launcher"
 authors = ["Jace"]
 license = "MIT"
@@ -20,6 +20,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "2"
+# Spotting a game Steam started (its process runs from the game's folder), to follow it.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
