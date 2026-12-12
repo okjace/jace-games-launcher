@@ -223,3 +223,8 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .ov-friends { max-height: calc(100vh - 140px); overflow-y: auto; }
 .ov-friends h3 + .person, .ov-friends .person { width: 100%; }
 .person.offline b { opacity: 0.6; }
+.av-wrap { position: relative; display: inline-flex; flex: none; }
+.av-wrap .dot { position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; border: 2px solid var(--panel, #1c1f26); }
+.person.offline .av-wrap { opacity: 0.55; }
+.pin-friend { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.pin-friend .av-wrap .dot { width: 7px; height: 7px; border-width: 1px; }

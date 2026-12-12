@@ -6,6 +6,7 @@ import {
   PINNABLE,
   clockText,
   friendName,
+  friendPic,
   friends,
   isOnline,
   saveTimer,
@@ -96,7 +97,7 @@ function panel(): string {
       const online = fr.filter(isOnline).sort((a, b) => friendName(a).localeCompare(friendName(b)));
       const offline = fr.filter((f) => !isOnline(f)).sort((a, b) => friendName(a).localeCompare(friendName(b)));
       const person = (f: Friend, on: boolean) =>
-        `<button class="person ${on ? "" : "offline"} ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}"><span><b>${esc(friendName(f))}</b><small>${on ? (f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online") : lastSeen(f.last_seen)}</small></span></button>`;
+        `<button class="person ${on ? "" : "offline"} ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}">${friendPic(f)}<span><b>${esc(friendName(f))}</b><small>${on ? (f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online") : lastSeen(f.last_seen)}</small></span></button>`;
       return `<div class="ov-two"><section class="panel ov-friends"><h3>Online (${online.length})</h3>${
         online.length ? online.map((f) => person(f, true)).join("") : `<p class="muted small">No friends online right now.</p>`
       }${offline.length ? `<h3>Offline (${offline.length})</h3>${offline.map((f) => person(f, false)).join("")}` : ""}${
