@@ -97,6 +97,14 @@ fn installed_dir() -> Option<PathBuf> {
     v.get("dir").and_then(|d| d.as_str()).map(PathBuf::from)
 }
 
+/// This is the installed copy (not a downloaded file being run before installing).
+pub fn is_installed_copy() -> bool {
+    match (running(), installed_dir()) {
+        (Some(r), Some(d)) => same(&r, &installed_file(&d)),
+        _ => false,
+    }
+}
+
 pub fn state(uninstall: bool) -> SetupState {
     let run = running();
     let dir = installed_dir();

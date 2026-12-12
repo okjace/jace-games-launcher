@@ -86,7 +86,7 @@ export function settingsHtml(c: Ctx): string {
       <label>Overlay darkness <input type="range" min="50" max="95" step="5" data-set="overlay_opacity" data-type="num" /></label>
       ${check("overlay_clock", "Show the clock in the overlay")}
       <div class="row"><button class="btn small" id="st-ov-test">Open the overlay now</button></div>
-      ${desktop?.includes("labwc") ? `<p class="muted small">Your desktop (labwc) only lets the launcher catch the key while the launcher itself is in front. To make it work in every app and game, add it to labwc's shortcuts (your settings are backed up first):</p><div class="row"><button class="btn primary small" id="st-ov-desk">Set it up for me</button></div>` : ""}
+      ${desktop?.includes("labwc") ? `<p class="muted small">On your desktop (labwc) the launcher adds this key to labwc's own shortcuts, so it works in every app, even ones that use the same key. (Your original settings are backed up as rc.xml.before-jace-games.)</p><div class="row"><button class="btn small" id="st-ov-desk">Add it again</button></div>` : ""}
       <p class="muted small">If the key does nothing in other apps or games (some Linux desktops, like Wayland ones, don't let apps catch keys), add a keyboard shortcut in your system's settings that runs this command:</p>
       <div class="row tight"><input id="st-ov-cmd" value="${esc(overlayCmd)}" readonly /><button class="btn small" id="st-ov-copy">Copy</button></div>
     </section>

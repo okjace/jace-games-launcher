@@ -136,14 +136,39 @@ pub fn setup_labwc(key: &str, command: &str) -> Result<(), String> {
     let dir = dirs::config_dir().ok_or("No config folder.")?.join("labwc");
     let rc = dir.join("rc.xml");
     let _ = fs::create_dir_all(&dir);
-    let text = fs::read_to_string(&rc).unwrap_or_else(|_| "<?xml version=\"1.0\"?>\n<labwc_config>\n</labwc_config>\n".into());
-    if fs::metadata(&rc).is_ok() {
-        fs::copy(&rc, dir.join("rc.xml.before-jace-games")).map_err(|e| format!("Couldn't back up rc.xml: {e}"))?;
+    let old = fs::read_to_string(&rc).unwrap_or_else(|_| "<?xml version=\"1.0\"?>\n<labwc_config>\n</labwc_config>\n".into());
+    let text = with_bind(&old, &k, command)?;
+    if text == old || old.contains(&bind_text(&k, command)) {
+        return Ok(()); // already there
     }
-    let text = with_bind(&text, &k, command)?;
+    // Back up the original once (before the launcher ever changed it).
+    let backup = dir.join("rc.xml.before-jace-games");
+    if fs::metadata(&rc).is_ok() && fs::metadata(&backup).is_err() {
+        fs::copy(&rc, &backup).map_err(|e| format!("Couldn't back up rc.xml: {e}"))?;
+    }
     fs::write(&rc, text).map_err(|e| e.to_string())?;
     let _ = std::process::Command::new("labwc").arg("--reconfigure").status();
     Ok(())
+}
+
+fn bind_text(k: &str, command: &str) -> String {
+    let cmd = command.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    format!("<!-- jace-games-overlay --><keybind key=\"{k}\"><action name=\"Execute\" command=\"{cmd}\" /></keybind><!-- /jace-games-overlay -->")
+}
+
+/// Takes out the keybind this launcher added (overlay turned off).
+pub fn remove_labwc() {
+    let Some(rc) = dirs::config_dir().map(|d| d.join("labwc").join("rc.xml")) else { return };
+    let Ok(text) = fs::read_to_string(&rc) else { return };
+    if let (Some(a), Some(b)) = (text.find("<!-- jace-games-overlay -->"), text.find("<!-- /jace-games-overlay -->")) {
+        if a < b {
+            let mut t = text.clone();
+            t.replace_range(a..b + "<!-- /jace-games-overlay -->".len(), "");
+            if fs::write(&rc, t).is_ok() {
+                let _ = std::process::Command::new("labwc").arg("--reconfigure").status();
+            }
+        }
+    }
 }
 
 /// rc.xml with our keybind in it (replacing one we added before).
@@ -154,8 +179,7 @@ fn with_bind(text: &str, k: &str, command: &str) -> Result<String, String> {
             text.replace_range(a..b + "<!-- /jace-games-overlay -->".len(), "");
         }
     }
-    let cmd = command.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
-    let bind = format!("<!-- jace-games-overlay --><keybind key=\"{k}\"><action name=\"Execute\" command=\"{cmd}\" /></keybind><!-- /jace-games-overlay -->");
+    let bind = bind_text(k, command);
     if let Some(i) = text.find("<keyboard>") {
         text.insert_str(i + "<keyboard>".len(), &format!("\n    {bind}"));
     } else if let Some(i) = text.rfind("</labwc_config>") {

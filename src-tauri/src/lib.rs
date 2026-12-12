@@ -82,6 +82,15 @@ fn toggle_overlay(app: &AppHandle) {
 /// or a game the launcher started is running. Lets it go otherwise (so the key works normally).
 fn sync_overlay_key(app: &AppHandle) {
     let s = library::load(app).settings;
+    // On labwc, apps can't take keys from other apps, so the key goes in labwc's own shortcuts
+    // (they win over every app). Only the installed copy does this (not a test file being run).
+    if overlay::desktop().contains("labwc") && setup::is_installed_copy() {
+        if s.overlay_on && s.overlay_always {
+            let _ = overlay::setup_labwc(&s.overlay_key, &instance::overlay_command());
+        } else {
+            overlay::remove_labwc();
+        }
+    }
     let state = app.state::<AppState>();
     let Ok(mut p) = state.playing.lock() else { return };
     let want = (s.overlay_on && (s.overlay_always || p.game.is_some())).then(|| s.overlay_key.clone());
