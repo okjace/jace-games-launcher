@@ -74,8 +74,11 @@ fn toggle_overlay(app: &AppHandle) {
         let _ = o.set_position(*m.position());
         let _ = o.set_size(*m.size());
     }
-    let _ = o.emit("overlay-open", ());
     let _ = o.show();
+    // Showing the window shows everything in it, the browser too; the page shows it again if
+    // it's on the Browser tab.
+    overlay::browser_show(app, false);
+    let _ = o.emit("overlay-open", ());
     let _ = o.set_focus();
 }
 

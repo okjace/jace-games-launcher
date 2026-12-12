@@ -159,29 +159,31 @@ function box(area: HTMLElement) {
   const h = Math.max(50, Math.floor(Math.min(r.height, window.innerHeight - y - 8)));
   return { x, y, w, h, key: `${x},${y},${w},${h}` };
 }
-let placed = ""; // the bounds last given to the browser ("" = hidden or not made yet)
+let placed = ""; // the bounds last given to the browser
+let shown: boolean | null = null; // whether it's showing (null = not sure: hide or show it now)
 
 /** The browser sits where #ob-area is (and hides on other tabs). Only moves when it must. */
 async function placeBrowser() {
   const area = document.getElementById("ob-area");
   if (!area || editing || tab !== "browser") {
-    if (placed) {
-      placed = "";
+    if (shown !== false) {
+      shown = false;
       void invoke("ob_show", { show: false }).catch(() => {});
     }
     return;
   }
   const r = box(area);
-  if (r.key === placed) return;
+  if (r.key === placed && shown === true) return;
   const url =
     browserUrl || data?.settings.overlay_home || "https://duckduckgo.com";
   await queue(async () => {
     try {
       const now = await invoke<string | null>("ob_url");
       if (now) {
-        await invoke("ob_bounds", { x: r.x, y: r.y, w: r.w, h: r.h });
-        if (!placed) await invoke("ob_show", { show: true });
+        if (r.key !== placed) await invoke("ob_bounds", { x: r.x, y: r.y, w: r.w, h: r.h });
+        if (shown !== true) await invoke("ob_show", { show: true });
         placed = r.key;
+        shown = true;
         browserUrl = now;
         (
           document.getElementById("ob-url") as HTMLInputElement | null
@@ -189,6 +191,7 @@ async function placeBrowser() {
       } else {
         browserUrl = await invoke<string>("ob_open", { url, x: r.x, y: r.y, w: r.w, h: r.h });
         placed = r.key;
+        shown = true;
       }
     } catch (e) {
       area.innerHTML = `<p class="error">${esc(String(e))}</p>`;
@@ -206,6 +209,7 @@ async function browse(url: string) {
   try {
     browserUrl = await queue(() => invoke<string>("ob_open", { url, x: r.x, y: r.y, w: r.w, h: r.h }));
     placed = r.key;
+    shown = true;
     const input = document.getElementById("ob-url") as HTMLInputElement | null;
     if (input) input.value = browserUrl;
   } catch (e) {
@@ -441,7 +445,7 @@ setInterval(async () => {
 // Esc pressed inside a web page in the browser.
 void listen("overlay-esc", () => void invoke("overlay_toggle"));
 void listen("overlay-open", async () => {
-  placed = ""; // closing hid the browser; show it again when it's placed
+  shown = null; // showing the window can show the browser too: decide again for this tab
   await refresh();
   editing = false;
   draw();
