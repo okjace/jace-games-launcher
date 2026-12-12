@@ -259,6 +259,35 @@ fn download_control(id: String, action: String) {
     downloads::control(&id, &action);
 }
 
+/// Deletes a store game's downloaded files and takes it out of the library.
+#[tauri::command]
+fn delete_game_files(app: AppHandle, id: String) -> Result<library::Data, String> {
+    let mut data = library::load(&app);
+    let g = data.games.iter().find(|g| g.id == id).cloned().ok_or("That game isn't in your library.")?;
+    if g.source != "store" {
+        return Err("Only games downloaded from the store can be deleted here.".into());
+    }
+    let s = &data.settings;
+    let dir = if s.download_dir.trim().is_empty() { downloads::default_dir() } else { std::path::PathBuf::from(s.download_dir.trim()) };
+    downloads::delete_files(std::path::Path::new(&g.target), &dir)?;
+    data.games.retain(|x| x.id != id);
+    library::save(&app, &data)?;
+    Ok(data)
+}
+
+/// A picture file from this computer for a game's icon (kept in the library as a small data link).
+#[tauri::command]
+fn picture_from_file(path: String) -> Result<String, String> {
+    use base64::Engine;
+    let lower = path.to_lowercase();
+    let kind = if lower.ends_with(".png") { "png" } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") { "jpeg" } else if lower.ends_with(".webp") { "webp" } else if lower.ends_with(".gif") { "gif" } else { return Err("Pick a PNG, JPG, WebP or GIF picture.".into()) };
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if bytes.len() > 3 * 1024 * 1024 {
+        return Err("That picture is over 3 MB. Pick a smaller one.".into());
+    }
+    Ok(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 /// The overlay's "Close game".
 #[tauri::command]
 fn close_game() -> Result<(), String> {
@@ -602,6 +631,8 @@ pub fn run() {
             sys_stats,
             pc_specs,
             download_control,
+            delete_game_files,
+            picture_from_file,
             close_game,
             pins_sync,
             desktop_name,

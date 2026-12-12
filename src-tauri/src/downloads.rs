@@ -150,10 +150,12 @@ pub fn start(app: AppHandle, spec: Spec, dir: PathBuf) {
                 let done = |kind: &str, run: Option<PathBuf>| {
                     emit(Progress { state: "done".into(), path: Some(file.to_string_lossy().into()), run: run.map(|r| r.to_string_lossy().into()), kind: Some(kind.into()), ..base.clone() })
                 };
-                if lower.ends_with(".zip") {
+                let tarball = [".tar.gz", ".tgz", ".tar.xz", ".tar.bz2"].iter().any(|t| lower.ends_with(t));
+                if lower.ends_with(".zip") || tarball {
                     emit(Progress { state: "unpacking".into(), ..base.clone() });
                     let to = dir.join(safe_name(&spec.name));
-                    match unzip(&file, &to) {
+                    let unpacked = if tarball { untar(&file, &to) } else { unzip(&file, &to) };
+                    match unpacked {
                         Ok(()) => {
                             let _ = fs::remove_file(&file);
                             done("installed", find_program(&to, &spec.name));
@@ -313,6 +315,24 @@ fn unzip(file: &Path, to: &Path) -> Result<(), String> {
 
 /// The game's program in an unpacked folder: the best-matching .exe (Windows), .app (Mac),
 /// or AppImage/runnable file (Linux), skipping uninstallers and helpers.
+/// .tar.gz / .tar.xz with the system's tar (on Linux, macOS and Windows 10+).
+fn untar(file: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let out = std::process::Command::new("tar").arg("-xf").arg(file).arg("-C").arg(to).output().map_err(|e| format!("tar: {e}"))?;
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+/// Deletes a store game's files: only things inside the downloads folder, never anything else.
+pub fn delete_files(target: &Path, downloads: &Path) -> Result<(), String> {
+    let dl = fs::canonicalize(downloads).map_err(|_| "Your downloads folder wasn't found.".to_string())?;
+    let t = fs::canonicalize(target).map_err(|_| "The game's files are already gone.".to_string())?;
+    let rel = t.strip_prefix(&dl).map_err(|_| "This game isn't in your downloads folder, so the launcher won't delete it.".to_string())?;
+    // The game's own top folder inside downloads (or the single file, like an AppImage).
+    let first = rel.components().next().ok_or("That's the downloads folder itself.")?;
+    let what = dl.join(first);
+    if what.is_dir() { fs::remove_dir_all(&what) } else { fs::remove_file(&what) }.map_err(|e| format!("Couldn't delete it: {e}"))
+}
+
 fn find_program(dir: &Path, name: &str) -> Option<PathBuf> {
     let want: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
     let skip = ["unins", "setup", "crash", "redist", "update", "helper", "server"];
@@ -332,7 +352,9 @@ fn find_program(dir: &Path, name: &str) -> Option<PathBuf> {
                 file.ends_with(".appimage") || file.ends_with(".x86_64") || file.ends_with(".sh") || is_exec(&p)
             };
             if fits && !skip.iter().any(|s| file.contains(s)) {
-                let score = (if !want.is_empty() && stem.contains(&want) { 10 } else { 0 }) - depth * 2;
+                // Start scripts (run_game.sh, start.sh) set things up the game needs, so they win.
+                let script = if file.starts_with("run_game") || file == "start.sh" { 12 } else { 0 };
+                let score = (if !want.is_empty() && stem.contains(&want) { 10 } else { 0 }) + script - depth * 2;
                 found.push((score, p.clone()));
                 if cfg!(target_os = "macos") {
                     continue;

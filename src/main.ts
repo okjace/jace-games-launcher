@@ -176,9 +176,10 @@ function libraryView(): string {
       <label>Name <input id="g-name" value="${esc(g.name)}" /></label>
       ${g.kind === "app" ? `<label>Program <input id="g-target" value="${esc(g.target)}" /></label><label>Launch options <input id="g-args" value="${esc(g.args.join(" "))}" placeholder="like -fullscreen" /></label>` : ""}
       ${g.kind === "link" || g.kind === "web" ? `<label>Link <input id="g-target" value="${esc(g.target)}" /></label>` : ""}
-      <label>Picture (link) <input id="g-image" value="${esc(g.image ?? "")}" placeholder="https://…" /></label>
-      <div class="row"><button class="btn primary" id="g-save">Save</button><button class="btn danger" id="g-remove">Remove from library</button></div>
-      <p class="muted small">Removing it only takes it out of this launcher. The game itself stays installed.</p>
+      <label>Picture (link) <input id="g-image" value="${esc(g.image?.startsWith("data:") ? "" : (g.image ?? ""))}" placeholder="${g.image?.startsWith("data:") ? "A picture from your computer" : "https://…"}" /></label>
+      <div class="row tight"><button class="btn small" id="g-pic-file">Choose a picture from your computer</button>${g.image ? `<button class="btn small" id="g-pic-clear">Remove picture</button>` : ""}</div>
+      <div class="row"><button class="btn primary" id="g-save">Save</button><button class="btn danger" id="g-remove">Remove from library</button>${g.source === "store" ? `<button class="btn danger" id="g-delete-files">Delete game files</button>` : ""}</div>
+      <p class="muted small">Removing it only takes it out of this launcher. The game itself stays installed.${g.source === "store" ? " Delete game files also removes what the store downloaded, to free up space." : ""}</p>
     </details>`;
 }
 
@@ -400,10 +401,42 @@ function wire() {
     if (t) g.target = t.value.trim() || g.target;
     const a = $<HTMLInputElement>("g-args");
     if (a) g.args = a.value.match(/"[^"]*"|\S+/g)?.map((x) => x.replace(/^"|"$/g, "")) ?? [];
-    g.image = $<HTMLInputElement>("g-image")!.value.trim() || null;
+    // A picture from the computer stays unless a link is typed in.
+    const link = $<HTMLInputElement>("g-image")!.value.trim();
+    if (link || !g.image?.startsWith("data:")) g.image = link || null;
     await save();
     toast("Saved.");
     render();
+  });
+  $("g-pic-file")?.addEventListener("click", async () => {
+    if (!g) return;
+    const file = await pickFile({ title: "Choose a picture", filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] }).catch(() => null);
+    if (!file) return;
+    try {
+      g.image = await invoke<string>("picture_from_file", { path: String(file) });
+      await save();
+      toast("Picture set.");
+      render();
+    } catch (e) {
+      toast(String(e), true);
+    }
+  });
+  $("g-pic-clear")?.addEventListener("click", async () => {
+    if (!g) return;
+    g.image = null;
+    await save();
+    render();
+  });
+  $("g-delete-files")?.addEventListener("click", async () => {
+    if (!g || !confirm(`Delete ${g.name}'s files from your computer? This frees up space and can't be undone.`)) return;
+    try {
+      data = await invoke<Data>("delete_game_files", { id: g.id });
+      selected = null;
+      toast(`${g.name} was deleted.`);
+      render();
+    } catch (e) {
+      toast(String(e), true);
+    }
   });
   $("g-remove")?.addEventListener("click", async () => {
     if (!g || !confirm(`Remove ${g.name} from the launcher? The game stays installed.`)) return;
