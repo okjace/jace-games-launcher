@@ -202,11 +202,16 @@ const pageCtx = (g: CatalogGame): PageCtx => ({
   os: osName as "windows" | "macos" | "linux",
   downloadButton,
   ratingLabel,
-  playtimeSeconds: data.games.find((x) => x.id === `store-${g.id}`)?.playtime ?? 0,
+  playtimeSeconds: ownedOf(g)?.playtime ?? 0,
   render,
   toast,
 });
 let storeCache: { catalog: CatalogGame[] } | null = null;
+/** The library game for a store game: the one the store downloaded, or one you added yourself with the same name. */
+const simple = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+function ownedOf(g: { id: string; name: string }): Game | undefined {
+  return data.games.find((x) => x.id === `store-${g.id}`) ?? data.games.find((x) => x.kind !== "web" && simple(x.name) === simple(g.name));
+}
 /** Proton versions installed (Linux only; newest first). */
 let protons: { name: string; path: string }[] = [];
 /** The file to download for this computer: its own, or on Linux the Windows one when Proton is installed. */
@@ -288,7 +293,7 @@ function downloadInner(g: CatalogGame, version?: StoreVersion): string {
     return `<span class="dl dl-full"><span class="dl-top"><b>${status}</b><small>${details}</small></span><span class="dl-bar"><i style="width:${p.state === "downloading" || paused ? pct : 100}%"></i></span>${sub ? `<small class="muted">${sub}</small>` : ""}<span class="row tight">${buttons}</span></span>`;
   }
   if (p?.state === "cancelled") progress.delete(g.id);
-  const owned = data.games.find((x) => x.id === `store-${g.id}`);
+  const owned = ownedOf(g);
   const isOld = version && g.latest && version.id !== g.latest.id;
   if (owned && !isOld && (!p || p.state === "done" || p.state === "cancelled")) {
     return `<span class="row tight"><button class="btn small primary" data-storeplay="${esc(owned.id)}">▶ Play</button><small class="muted">In your library${owned.playtime ? ` · ${esc(hours(owned.playtime))}` : ""}</small></span>`;
@@ -421,8 +426,35 @@ function render() {
 async function showPlaying() {
   const p = await api.nowPlaying().catch(() => null);
   const el = document.getElementById("playing");
-  if (el) el.innerHTML = p ? `Playing <b>${esc(p.name)}</b> · <button class="link" id="ov">Overlay</button>` : "";
+  if (el) el.innerHTML = p ? `Playing <b>${esc(p.name)}</b> · <button class="link" id="ov">Overlay</button> · <button class="link" data-stopgame>Stop game</button>` : "";
   document.getElementById("ov")?.addEventListener("click", () => void api.overlay());
+  // The running game's own page: Play becomes Stop.
+  const playBtn = document.getElementById("play");
+  if (p && playBtn && selected === p.id) {
+    playBtn.textContent = "■ Stop";
+    playBtn.dataset.stopgame = "";
+  }
+  document.querySelectorAll<HTMLElement>("[data-stopgame]").forEach((b) => b.addEventListener("click", (e) => void stopGame(b, e)));
+}
+
+/** Stops the running game (click twice, so it isn't closed by accident). */
+async function stopGame(b: HTMLElement, e: Event) {
+  e.stopImmediatePropagation();
+  if (b.dataset.sure !== "1") {
+    const was = b.textContent;
+    b.dataset.sure = "1";
+    b.textContent = "Click again to stop it";
+    setTimeout(() => ((b.dataset.sure = ""), b.isConnected && b.textContent === "Click again to stop it" && (b.textContent = was)), 4000);
+    return;
+  }
+  b.textContent = "Stopping…";
+  try {
+    await invoke("close_game");
+    toast("Game stopped.");
+  } catch (err) {
+    toast(String(err), true);
+  }
+  setTimeout(() => render(), 1500);
 }
 
 function wire() {
@@ -450,7 +482,10 @@ function wire() {
     again?.setSelectionRange(pos, pos);
   });
   const g = data.games.find((x) => x.id === selected);
-  $("play")?.addEventListener("click", () => g && void play(g));
+  $("play")?.addEventListener("click", (e) => {
+    if ((e.currentTarget as HTMLElement).dataset.stopgame !== undefined) return; // it's the Stop button now
+    if (g) void play(g);
+  });
   $("back")?.addEventListener("click", () => ((selected = null), render()));
   $("fav")?.addEventListener("click", async () => {
     if (!g) return;
