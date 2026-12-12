@@ -93,6 +93,10 @@ fn command_base(game: &Game) -> Command {
         if !game.args.is_empty() {
             cmd.arg("--args").args(&game.args);
         }
+    } else if let Some(p) = proton_for(game) {
+        let data = crate::proton::DATA.get().cloned().unwrap_or_else(std::env::temp_dir);
+        cmd = crate::proton::command(&p, &game.target, &game.id, &data);
+        cmd.args(&game.args);
     } else if cfg!(target_os = "linux") && game.target.ends_with(".desktop") {
         cmd = Command::new("gio");
         cmd.arg("launch").arg(&game.target).args(&game.args);
@@ -114,9 +118,24 @@ fn command_base(game: &Game) -> Command {
     cmd
 }
 
+/// On Linux, a Windows program runs with Proton (if one is installed and it isn't turned off).
+fn proton_for(game: &Game) -> Option<crate::proton::Proton> {
+    if !cfg!(target_os = "linux") || !crate::proton::is_windows_program(&game.target) {
+        return None;
+    }
+    crate::proton::pick(game.proton.as_deref())
+}
+
 /// Starts a game. Programs report back when they close (Some(seconds) through `done`);
 /// Steam games and links can't be followed, so they don't.
 pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<bool, String> {
+    if cfg!(target_os = "linux") && game.kind == Kind::App && crate::proton::is_windows_program(&game.target) && proton_for(game).is_none() {
+        return Err(if game.proton.as_deref() == Some("off") {
+            format!("{} is a Windows game and Proton is turned off for it (Game settings).", game.name)
+        } else {
+            format!("{} is a Windows game. To play it here, install Proton in Steam (Library → Tools → Proton Experimental), then press Play again.", game.name)
+        });
+    }
     match game.kind {
         Kind::App if game.first_run.is_some() => {
             // Run the first-run script (and wait for it), then the game.

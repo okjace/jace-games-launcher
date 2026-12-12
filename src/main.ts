@@ -148,6 +148,14 @@ function sidebar(): string {
   </aside>`;
 }
 
+/** Windows games on Linux: which Proton runs it. */
+function protonPicker(g: Game): string {
+  if (!protons.length) return `<p class="muted small">This is a Windows game. To play it here, install Proton in Steam (Library → Tools → Proton Experimental), then reopen the launcher.</p>`;
+  const opt = (value: string, label: string) => `<option value="${esc(value)}" ${(g.proton ?? "") === value ? "selected" : ""}>${esc(label)}</option>`;
+  return `<label>Run with Proton <select id="g-proton">${opt("", `Newest (${protons[0].name})`)}${protons.map((p) => opt(p.path, p.name)).join("")}${opt("off", "Don't use Proton")}</select></label>
+    <p class="muted small">Windows game: it plays through Proton, with its own Windows folder for saves and settings.</p>`;
+}
+
 function libraryView(): string {
   const g = data.games.find((x) => x.id === selected);
   if (!g) {
@@ -161,7 +169,7 @@ function libraryView(): string {
     const grid = (list: Game[]) => `<div class="grid">${list.map((x) => `<button class="card" data-pick="${esc(x.id)}">${tile(x)}<b>${esc(x.name)}</b><small>${esc(badge(x))}</small></button>`).join("")}</div>`;
     return `${recent.length ? `<h2>Recently played</h2>${grid(recent)}` : ""}<h2>All games <span class="muted small">${all.length}</span></h2>${grid(all)}${hidden ? `<p class="muted small">${hidden} game${hidden === 1 ? " is" : "s are"} hidden by the content filter (Settings).</p>` : ""}`;
   }
-  const kindText = { steam: "Steam game: starts through Steam", web: "Browser game: plays in a launcher window", link: "Opens with its link", app: "Program on this computer" }[g.kind];
+  const kindText = { steam: "Steam game: starts through Steam", web: "Browser game: plays in a launcher window", link: "Opens with its link", app: osName === "linux" && /\.(exe|bat|msi)$/i.test(g.target) ? "Windows game: plays with Proton" : "Program on this computer" }[g.kind];
   return `<div class="hero">${tile(g, true)}
     <div class="hero-info">
       <h1>${esc(g.name)}</h1>
@@ -179,6 +187,7 @@ function libraryView(): string {
     <details class="panel"><summary>Game settings</summary>
       <label>Name <input id="g-name" value="${esc(g.name)}" /></label>
       ${g.kind === "app" ? `<label>Program <input id="g-target" value="${esc(g.target)}" /></label><label>Launch options <input id="g-args" value="${esc(g.args.join(" "))}" placeholder="like -fullscreen" /></label>` : ""}
+      ${g.kind === "app" && osName === "linux" && /\.(exe|bat|msi)$/i.test(g.target) ? protonPicker(g) : ""}
       ${g.kind === "link" || g.kind === "web" ? `<label>Link <input id="g-target" value="${esc(g.target)}" /></label>` : ""}
       <label>Picture (link) <input id="g-image" value="${esc(g.image?.startsWith("data:") ? "" : (g.image ?? ""))}" placeholder="${g.image?.startsWith("data:") ? "A picture from your computer" : "https://…"}" /></label>
       <div class="row tight"><button class="btn small" id="g-pic-file">Choose a picture from your computer</button>${g.image ? `<button class="btn small" id="g-pic-clear">Remove picture</button>` : ""}</div>
@@ -197,19 +206,26 @@ const pageCtx = (g: CatalogGame): PageCtx => ({
   render,
   toast,
 });
-let storeCache: { web: Game[]; catalog: CatalogGame[] } | null = null;
+let storeCache: { catalog: CatalogGame[] } | null = null;
+/** Proton versions installed (Linux only; newest first). */
+let protons: { name: string; path: string }[] = [];
+/** The file to download for this computer: its own, or on Linux the Windows one when Proton is installed. */
+function fileFor<T>(files: Partial<Record<"windows" | "macos" | "linux", T>> | undefined): { file: T | undefined; proton: boolean } {
+  const os = osName as "windows" | "macos" | "linux";
+  const own = files?.[os];
+  if (own || os !== "linux" || !protons.length) return { file: own, proton: false };
+  return { file: files?.windows, proton: !!files?.windows };
+}
 let osName = "linux";
 async function loadStore() {
   if (storeCache) return storeCache;
-  const web: Game[] = [];
   const catalog: CatalogGame[] = [];
   try {
     const r = await fetch(`${GAMES_SITE}/api/launcher/store`);
     const b = await r.json();
-    for (const g of b.games ?? []) web.push(newGame({ id: `web-${g.id}`, name: g.name, kind: "web", target: `${GAMES_SITE}/play/${g.id}`, source: "jace", image: g.image ?? null, rating: "everyone" }));
     catalog.push(...(b.catalog ?? []));
   } catch {}
-  storeCache = { web, catalog };
+  storeCache = { catalog };
   return storeCache;
 }
 
@@ -220,7 +236,6 @@ function storeView(): string {
   }
   const page = storePage ? storeCache.catalog.find((g) => g.id === storePage) : null;
   if (page) return gamePage(page, pageCtx(page));
-  const have = new Set(data.games.map((g) => g.id));
   const shown = storeCache.catalog.filter((g) => allowed(g.rating));
   const hidden = storeCache.catalog.length - shown.length;
   const os = osName as "windows" | "macos" | "linux";
@@ -229,11 +244,7 @@ function storeView(): string {
   return `<h1>Store <span class="pill">Every game is free</span></h1>
     <input type="search" id="store-search" class="store-search" placeholder="Search games" value="${esc(storeSearch)}" />
     <p class="muted" id="store-none" hidden>No games match that.</p>
-    <h2>Play right away</h2>
-    <div class="grid">${storeCache.web
-      .map((g) => `<div class="card" data-search="${words(g as never)}">${tile(g)}<b>${esc(g.name)}</b><div class="row tight"><button class="btn small primary" data-webplay="${esc(g.id)}">Play</button>${have.has(g.id) ? `<span class="muted small">In library</span>` : `<button class="btn small" data-webadd="${esc(g.id)}">Add</button>`}</div></div>`)
-      .join("") || `<p class="muted">Couldn't reach Jace Games. Check your internet.</p>`}</div>
-    <h2>Download</h2>
+    ${storeCache.catalog.length ? "" : `<p class="muted">Couldn't reach Jace Games. Check your internet.</p>`}
     <div class="grid">${shown
       .map((g) => {
         void os;
@@ -256,11 +267,11 @@ function downloadButton(g: CatalogGame, version?: StoreVersion): string {
 function downloadInner(g: CatalogGame, version?: StoreVersion): string {
   const os = osName as "windows" | "macos" | "linux";
   const v = version ?? g.latest ?? undefined;
-  const dl = v ? v.files[os]?.url : g.downloads[os];
+  const pick = v ? fileFor(v.files) : fileFor(g.downloads as Partial<Record<"windows" | "macos" | "linux", string>>);
+  const dl = v ? (pick.file as { url?: string } | undefined)?.url : (pick.file as string | undefined);
   const p = progress.get(g.id);
   const direct = dl || (!v && g.github);
-  if (!direct && g.web_url) return `<button class="btn small primary" data-open="${esc(g.web_url)}">▶ Play in the browser</button>`;
-  if (!direct) return `<span class="muted small">Not for this computer</span>`;
+  if (!direct) return `<span class="muted small">${os === "linux" && (v?.files.windows || g.downloads.windows) ? "Windows only: install Proton in Steam to play it here" : "Not for this computer"}</span>`;
   const id = esc(g.id);
   if (p && ["resolving", "downloading", "unpacking", "paused"].includes(p.state)) {
     const pct = p.total ? Math.min(100, (p.got / p.total) * 100) : 0;
@@ -455,6 +466,8 @@ function wire() {
     const a = $<HTMLInputElement>("g-args");
     if (a) g.args = a.value.match(/"[^"]*"|\S+/g)?.map((x) => x.replace(/^"|"$/g, "")) ?? [];
     // A picture from the computer stays unless a link is typed in.
+    const pr = $<HTMLSelectElement>("g-proton");
+    if (pr) g.proton = pr.value || null;
     const link = $<HTMLInputElement>("g-image")!.value.trim();
     if (link || !g.image?.startsWith("data:")) g.image = link || null;
     await save();
@@ -532,21 +545,6 @@ function wire() {
     render();
   });
   root.querySelectorAll<HTMLElement>("[data-found]").forEach((b) => b.addEventListener("click", () => foundCache && void addFound(foundCache[Number(b.dataset.found)])));
-  root.querySelectorAll<HTMLElement>("[data-webplay]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const w = storeCache?.web.find((x) => x.id === b.dataset.webplay);
-      if (w) void play(w);
-    }),
-  );
-  root.querySelectorAll<HTMLElement>("[data-webadd]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      const w = storeCache?.web.find((x) => x.id === b.dataset.webadd);
-      if (!w) return;
-      data = await api.add([w]);
-      toast(`Added ${w.name} to your library.`);
-      render();
-    }),
-  );
   if (tab === "settings") wireSettings({ data, save, toast, render, extra: "", version: appVersion });
   if (tab === "profile") wireGamesProfile(render);
   // Store game pages.
@@ -713,6 +711,7 @@ async function openLibrary() {
   data = await api.library();
   const info = await api.info().catch(() => ({ os: "linux", version: "" }));
   osName = info.os;
+  if (osName === "linux") protons = await invoke<{ name: string; path: string }[]>("proton_versions").catch(() => []);
   appVersion = info.version;
   applyLook(data.settings);
   setChatSounds(data.settings.chat_sounds !== false);
@@ -764,11 +763,13 @@ async function openLibrary() {
     if (!spec) {
       const os = osName as "windows" | "macos" | "linux";
       const v = b.dataset.version ? g.versions?.find((x) => x.id === b.dataset.version) : undefined;
-      const file = v?.files[os];
+      const file = v ? fileFor(v.files).file : undefined;
+      const link = v ? undefined : (fileFor(g.downloads as Partial<Record<"windows" | "macos" | "linux", string>>).file as string | undefined);
+      const useOs = !v && link && !g.downloads[os] ? "windows" : os;
       version = v?.version;
       spec = file
         ? { id: g.id, name: g.name, url: file.url, github: null, assets: null, page: null, size: file.size, sha256: file.sha256 || null, start: (file as { start?: string }).start ?? null, first_run: (file as { first_run?: string }).first_run ?? null }
-        : { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage, size: null, sha256: null };
+        : { id: g.id, name: g.name, url: link ?? null, github: g.github ?? null, assets: g.assets?.[useOs] ?? null, page: link ?? g.homepage, size: null, sha256: null };
     }
     progress.set(g.id, { ...(resume ?? { got: 0, total: 0 }), state: "resolving", spec, version, speed: 0 });
     paintDownload(g.id);

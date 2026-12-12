@@ -14,7 +14,7 @@ pub struct SteamGame {
 }
 
 /// Where Steam usually lives on each system.
-fn steam_roots() -> Vec<PathBuf> {
+pub(crate) fn steam_roots() -> Vec<PathBuf> {
     let mut out = vec![];
     if cfg!(target_os = "windows") {
         for var in ["ProgramFiles(x86)", "ProgramFiles"] {
@@ -74,7 +74,7 @@ fn pairs(text: &str) -> Vec<(String, String)> {
     out
 }
 
-fn library_folders(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn library_folders(root: &Path) -> Vec<PathBuf> {
     let mut out = vec![root.to_path_buf()];
     let vdf = root.join("steamapps/libraryfolders.vdf");
     if let Ok(text) = fs::read_to_string(vdf) {

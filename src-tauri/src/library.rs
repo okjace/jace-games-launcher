@@ -54,6 +54,9 @@ pub struct Game {
     /// A script to run once before the game's first start (from a store zip); cleared after it runs.
     #[serde(default)]
     pub first_run: Option<String>,
+    /// Linux, Windows programs: which Proton runs it (its folder), "off", or None for the newest.
+    #[serde(default)]
+    pub proton: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]

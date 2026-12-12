@@ -16,6 +16,8 @@ export type Game = {
   added: number;
   rating?: string | null;
   first_run?: string | null;
+  /** Linux, Windows programs: the Proton folder to use, "off", or null for the newest. */
+  proton?: string | null;
 };
 export type Settings = {
   overlay_key: string;

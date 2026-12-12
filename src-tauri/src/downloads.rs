@@ -178,6 +178,9 @@ pub fn start(app: AppHandle, spec: Spec, dir: PathBuf) {
                         let _ = fs::set_permissions(&file, fs::Permissions::from_mode(0o755));
                     }
                     done("installed", Some(file.clone()));
+                } else if cfg!(target_os = "linux") && lower.ends_with(".exe") && !lower.contains("setup") && !lower.contains("install") {
+                    // A Windows game on Linux: it goes in the library and plays with Proton.
+                    done("installed", Some(file.clone()));
                 } else if [".exe", ".msi", ".dmg", ".pkg"].iter().any(|t| lower.ends_with(t)) {
                     let _ = crate::launch::open(&file.to_string_lossy());
                     done("installer", None);
@@ -379,12 +382,14 @@ fn find_program(dir: &Path, name: &str) -> Option<PathBuf> {
             } else if cfg!(target_os = "macos") {
                 file.ends_with(".app") && p.is_dir()
             } else {
-                file.ends_with(".appimage") || file.ends_with(".x86_64") || file.ends_with(".sh") || is_exec(&p)
+                // Windows .exe files count too (they play with Proton), but Linux programs win.
+                file.ends_with(".appimage") || file.ends_with(".x86_64") || file.ends_with(".sh") || file.ends_with(".exe") || is_exec(&p)
             };
+            let windows_on_linux = cfg!(target_os = "linux") && file.ends_with(".exe");
             if fits && !skip.iter().any(|s| file.contains(s)) {
                 // Start scripts (run_game.sh, start.sh) set things up the game needs, so they win.
                 let script = if file.starts_with("run_game") || file == "start.sh" { 12 } else { 0 };
-                let score = (if !want.is_empty() && stem.contains(&want) { 10 } else { 0 }) + script - depth * 2;
+                let score = (if !want.is_empty() && stem.contains(&want) { 10 } else { 0 }) + script - depth * 2 - if windows_on_linux { 30 } else { 0 };
                 found.push((score, p.clone()));
                 if cfg!(target_os = "macos") {
                     continue;

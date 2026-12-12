@@ -98,7 +98,6 @@ export function gamePage(g: CatalogGame, ctx: PageCtx): string {
           ${ctx.downloadButton(g, latest ?? undefined)}
           ${latest?.files[ctx.os] ? `<small class="muted">${OS_NAME[ctx.os]} · ${size(latest.files[ctx.os]!.size)} · version ${esc(latest.version)}</small>` : ""}
           ${other.length ? `<small class="muted">Also for ${other.map((o) => OS_NAME[o]).join(" and ")}</small>` : ""}
-          ${g.web_url ? `<button class="btn" data-open="${esc(g.web_url)}">Play in the browser</button>` : ""}
           <button class="btn small" data-open="https://game.jace.company/store/${esc(g.id)}">Open on the web</button>
         </div>
         <dl class="gp-facts">

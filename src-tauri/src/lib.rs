@@ -12,6 +12,7 @@ mod launch;
 mod library;
 mod overlay;
 mod oneclient;
+mod proton;
 mod setup;
 mod social;
 mod steam;
@@ -120,6 +121,12 @@ fn pins_corner(app: &AppHandle) -> (i32, i32) {
         .map(|m| m.size().to_logical::<f64>(m.scale_factor()).width)
         .unwrap_or(1920.0);
     ((w - 336.0).max(0.0) as i32, 16)
+}
+
+/// The Proton versions installed (Linux), newest first.
+#[tauri::command]
+async fn proton_versions() -> Vec<proton::Proton> {
+    if cfg!(target_os = "linux") { proton::versions() } else { vec![] }
 }
 
 /// After settings change (overlay on/off, its key, "always").
@@ -578,6 +585,9 @@ pub fn run() {
         )
         .manage(AppState { playing: Mutex::new(Playing::default()), uninstall })
         .setup(|app| {
+            if let Ok(d) = app.path().app_data_dir() {
+                let _ = proton::DATA.set(d);
+            }
             let show = MenuItem::with_id(app, "show", "Open Jace Games", true, None::<&str>)?;
             let overlay = MenuItem::with_id(app, "overlay", "Overlay", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -666,7 +676,8 @@ pub fn run() {
             setup_state,
             setup_install,
             setup_uninstall,
-            app_info
+            app_info,
+            proton_versions
         ])
         .run(tauri::generate_context!())
         .expect("Jace Games Launcher couldn't start");
