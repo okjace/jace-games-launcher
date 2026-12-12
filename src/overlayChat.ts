@@ -9,7 +9,7 @@ import { friendName, friendPic, type Friend } from "./widgets";
  */
 
 type Attachment = { url?: string; name?: string; type?: string; width?: number; height?: number };
-type Message = { id: number | string; body: string; created_at: string; sender?: string | Friend; attachments?: Attachment[] };
+type Message = { id: number | string; body: string; created_at: string; sender?: string | Friend; attachments?: Attachment[]; kind?: string };
 
 /** Photos show in the chat; other files are a link that opens in the normal browser. */
 function attachmentsHtml(list?: Attachment[]): string {
@@ -84,6 +84,8 @@ function messagesHtml(): string {
       const day = when.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
       const sep = day !== lastDay ? `<p class="day">${esc(day)}</p>` : "";
       lastDay = day;
+      // Notes from Jace Social itself ("… started the group").
+      if (m.kind === "system") return `${sep}<p class="day">${esc(m.body)}</p>`;
       return `${sep}<div class="msg ${mine ? "me" : ""}">${mine || !who ? "" : friendPic(who, 26)}<div><small>${esc(mine ? "You" : who ? friendName(who) : "Someone")} · ${esc(when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</small>${m.body ? `<p>${esc(m.body)}</p>` : ""}${attachmentsHtml(m.attachments)}</div></div>`;
     })
     .join("");
