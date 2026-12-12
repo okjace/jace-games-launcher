@@ -37,7 +37,7 @@ export function clockText(ms: number): string {
 export type Stats = { cpu?: number; mem_used?: number; mem_total?: number };
 export const stats = () => invoke<Stats>("sys_stats").catch(() => ({}) as Stats);
 
-export type Friend = { uuid: string; name?: string; display_name?: string; online?: boolean; status?: string; activity?: { type?: string; details?: string } | null };
+export type Friend = { uuid: string; name?: string; display_name?: string; online?: boolean; status?: string; activity?: { type?: string; details?: string } | null; last_seen?: string | null };
 export async function friends(): Promise<Friend[] | null> {
   try {
     const connected = await invoke<boolean>("social_status");

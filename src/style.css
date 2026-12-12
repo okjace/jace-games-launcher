@@ -220,3 +220,6 @@ input[type="range"] { accent-color: var(--accent); padding: 0; border: 0; }
 .pin p { margin: 2px 0; font-size: 12px; white-space: pre-wrap; }
 /* The overlay and pin panel are see-through windows: nothing solid behind them. */
 html:has(> body.overlay-body), html:has(> body.pins-body) { background: transparent; }
+.ov-friends { max-height: calc(100vh - 140px); overflow-y: auto; }
+.ov-friends h3 + .person, .ov-friends .person { width: 100%; }
+.person.offline b { opacity: 0.6; }

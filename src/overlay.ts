@@ -51,7 +51,7 @@ let data: Data | null = null;
 let tab = "home";
 let editing = false;
 let browserUrl = "";
-let fr: Friend[] | null = null;
+let fr: Friend[] | null | undefined = undefined; // undefined: still loading; null: not connected
 let chatWith: Friend | null = null;
 let st: Stats = {};
 let playing: { name: string; started: number } | null = null;
@@ -90,18 +90,17 @@ function panel(): string {
           <button class="btn small" id="ob-home" title="Start page">⌂</button></div>
         <div id="ob-area" class="ob-area"><p class="muted">Loading…</p></div>`;
     case "friends": {
+      if (fr === undefined) return `<section class="panel"><p class="muted">Loading your friends…</p></section>`;
       if (fr === null)
         return `<section class="panel"><p class="muted">Connect Jace Social in the launcher's Friends tab to see your friends here.</p></section>`;
-      const online = fr.filter(isOnline);
-      return `<div class="ov-two"><section class="panel"><h3>Online (${online.length})</h3>${
-        online.length
-          ? online
-              .map(
-                (f) =>
-                  `<button class="person ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}"><span><b>${esc(friendName(f))}</b><small>${f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online"}</small></span></button>`,
-              )
-              .join("")
-          : `<p class="muted">No friends online right now.</p>`
+      const online = fr.filter(isOnline).sort((a, b) => friendName(a).localeCompare(friendName(b)));
+      const offline = fr.filter((f) => !isOnline(f)).sort((a, b) => friendName(a).localeCompare(friendName(b)));
+      const person = (f: Friend, on: boolean) =>
+        `<button class="person ${on ? "" : "offline"} ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}"><span><b>${esc(friendName(f))}</b><small>${on ? (f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online") : lastSeen(f.last_seen)}</small></span></button>`;
+      return `<div class="ov-two"><section class="panel ov-friends"><h3>Online (${online.length})</h3>${
+        online.length ? online.map((f) => person(f, true)).join("") : `<p class="muted small">No friends online right now.</p>`
+      }${offline.length ? `<h3>Offline (${offline.length})</h3>${offline.map((f) => person(f, false)).join("")}` : ""}${
+        !fr.length ? `<p class="muted small">No friends yet. Add some in the launcher's Friends tab.</p>` : ""
       }</section>
         <section class="panel"><h3>${chatWith ? `Message ${esc(friendName(chatWith))}` : "Message a friend"}</h3>${chatWith ? `<form id="ov-msg" class="row tight"><input id="ov-msg-text" placeholder="Type a message" maxlength="2000" /><button class="btn primary">Send</button></form><p class="muted small">The whole chat is in the launcher's Friends tab.</p>` : `<p class="muted">Pick a friend.</p>`}</section></div>`;
     }
@@ -118,6 +117,19 @@ function panel(): string {
       return `<section class="panel"><h3>System</h3><p class="ov-big small-big">CPU ${st.cpu ?? "–"}%</p><p class="ov-big small-big">RAM ${st.mem_used ?? "–"} / ${st.mem_total ?? "–"} GB</p><p class="muted small">Updates every 2 seconds while this tab is open.</p></section>`;
   }
   return "";
+}
+
+/** "Last seen 5 min ago" for an offline friend. */
+function lastSeen(when?: string | null): string {
+  const t = when ? Date.parse(when) : NaN;
+  if (!isFinite(t)) return "Offline";
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (mins < 1) return "Last seen just now";
+  if (mins < 60) return `Last seen ${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `Last seen ${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `Last seen ${days} day${days === 1 ? "" : "s"} ago`;
 }
 
 function settingsPanel(): string {
@@ -229,7 +241,10 @@ function wire() {
           (tab = b.dataset.ovTab!),
           (editing = false),
           draw(),
-          void refresh()
+          void refresh().then(() => {
+            // Draw again with what loaded (friends, stats), if still on that tab.
+            if (tab === b.dataset.ovTab && !editing) draw();
+          })
         ),
       ),
     );
