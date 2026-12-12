@@ -7,9 +7,18 @@
 
 use std::fs;
 use std::sync::Mutex;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 
 const BROWSER: &str = "overlay-browser";
+/// Opening the browser takes a moment; only one can be made at a time (a second request while
+/// it's being made used to make another, which broke it).
+static CREATING: Mutex<()> = Mutex::new(());
+/// Pages ask to close the overlay (Esc) by going here; it's caught, never loaded.
+const CLOSE_URL: &str = "https://close.jace-games-overlay.invalid/";
+const ESC_SCRIPT: &str = r#"window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !document.fullscreenElement && !document.pointerLockElement) location.href = "https://close.jace-games-overlay.invalid/";
+}, true);"#;
+const ADBLOCK: &str = include_str!("adblock.js");
 
 fn parse(url: &str) -> Result<tauri::Url, String> {
     let u = url.trim();
@@ -28,8 +37,9 @@ fn parse(url: &str) -> Result<tauri::Url, String> {
 }
 
 /// Opens (or moves to) a page in the overlay's browser, placed at the given spot of the overlay.
-pub fn browser_open(app: &AppHandle, url: &str, x: f64, y: f64, w: f64, h: f64) -> Result<String, String> {
+pub fn browser_open(app: &AppHandle, url: &str, x: f64, y: f64, w: f64, h: f64, adblock: bool) -> Result<String, String> {
     let url = parse(url)?;
+    let _creating = CREATING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(wv) = app.get_webview(BROWSER) {
         wv.navigate(url.clone()).map_err(|e| e.to_string())?;
         let _ = wv.set_position(LogicalPosition::new(x, y));
@@ -40,9 +50,20 @@ pub fn browser_open(app: &AppHandle, url: &str, x: f64, y: f64, w: f64, h: f64) 
     }
     let window = app.get_window("overlay").ok_or("The overlay isn't open.")?;
     let nav_app = app.clone();
-    let builder = WebviewBuilder::new(BROWSER, WebviewUrl::External(url.clone()))
-        // Only web pages (no file:, javascript: or app links).
-        .on_navigation(|u| matches!(u.scheme(), "https" | "http" | "about" | "blob" | "data"))
+    let esc_app = app.clone();
+    let mut builder = WebviewBuilder::new(BROWSER, WebviewUrl::External(url.clone())).initialization_script(ESC_SCRIPT);
+    if adblock {
+        builder = builder.initialization_script(ADBLOCK);
+    }
+    let builder = builder
+        // Only web pages (no file:, javascript: or app links). Esc in a page closes the overlay.
+        .on_navigation(move |u| {
+            if u.as_str().starts_with(CLOSE_URL) {
+                let _ = esc_app.emit("overlay-esc", ());
+                return false;
+            }
+            matches!(u.scheme(), "https" | "http" | "about" | "blob" | "data")
+        })
         // Pop-ups and "open in new tab" links open right here instead of a new window.
         .on_new_window(move |u, _| {
             if matches!(u.scheme(), "https" | "http") {
@@ -62,6 +83,13 @@ pub fn browser_bounds(app: &AppHandle, x: f64, y: f64, w: f64, h: f64) {
     if let Some(wv) = app.get_webview(BROWSER) {
         let _ = wv.set_position(LogicalPosition::new(x, y));
         let _ = wv.set_size(LogicalSize::new(w.max(50.0), h.max(50.0)));
+    }
+}
+
+/// Closes the browser (so the next one picks up a changed ad blocker setting).
+pub fn browser_close(app: &AppHandle) {
+    if let Some(wv) = app.get_webview(BROWSER) {
+        let _ = wv.close();
     }
 }
 

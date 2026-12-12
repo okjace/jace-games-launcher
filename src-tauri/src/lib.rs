@@ -57,7 +57,8 @@ fn show_main(app: &AppHandle) {
 
 /// The overlay covers the screen the main window is on (or the first one).
 fn toggle_overlay(app: &AppHandle) {
-    let Some(o) = app.get_webview_window("overlay") else { return };
+    // A plain window (once the overlay holds its browser too, it isn't a single-page window).
+    let Some(o) = app.get_window("overlay") else { return };
     if o.is_visible().unwrap_or(false) {
         overlay::browser_show(app, false);
         let _ = o.hide();
@@ -225,8 +226,13 @@ fn notify(app: AppHandle, title: String, body: String) {
 }
 
 #[tauri::command]
-fn ob_open(app: AppHandle, url: String, x: f64, y: f64, w: f64, h: f64) -> Result<String, String> {
-    overlay::browser_open(&app, &url, x, y, w, h)
+async fn ob_open(app: AppHandle, url: String, x: f64, y: f64, w: f64, h: f64) -> Result<String, String> {
+    let adblock = library::load(&app).settings.overlay_adblock;
+    overlay::browser_open(&app, &url, x, y, w, h, adblock)
+}
+#[tauri::command]
+fn ob_close(app: AppHandle) {
+    overlay::browser_close(&app);
 }
 #[tauri::command]
 fn ob_bounds(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
@@ -255,7 +261,7 @@ fn pins_sync(app: AppHandle) {
 }
 fn sync_pins(app: &AppHandle) {
     let s = library::load(app).settings;
-    let overlay_open = app.get_webview_window("overlay").and_then(|o| o.is_visible().ok()).unwrap_or(false);
+    let overlay_open = app.get_window("overlay").and_then(|o| o.is_visible().ok()).unwrap_or(false);
     overlay::pins_show(app, !s.overlay_pins.is_empty() && !overlay_open);
     let _ = app.emit("pins-changed", ());
 }
@@ -355,7 +361,8 @@ fn play(app: AppHandle, id: String) -> Result<(), String> {
             p.game = None;
         }
         sync_overlay_key(&app);
-        if let Some(o) = app.get_webview_window("overlay") {
+        overlay::browser_show(&app, false);
+        if let Some(o) = app.get_window("overlay") {
             let _ = o.hide();
         }
         show_main(&app);
@@ -568,6 +575,7 @@ pub fn run() {
             overlay_sync,
             ob_open,
             ob_bounds,
+            ob_close,
             ob_show,
             ob_go,
             ob_url,

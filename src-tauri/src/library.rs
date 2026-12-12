@@ -121,6 +121,9 @@ pub struct Settings {
     /// Things pinned to always show in game (the pin panel): clock, timer, notes, system, friends.
     #[serde(default)]
     pub overlay_pins: Vec<String>,
+    /// The overlay browser's ad blocker.
+    #[serde(default = "yes")]
+    pub overlay_adblock: bool,
     /// The browser's start page.
     #[serde(default = "default_home")]
     pub overlay_home: String,

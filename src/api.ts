@@ -42,6 +42,7 @@ export type Settings = {
   overlay_tabs?: string[];
   overlay_pins?: string[];
   overlay_home?: string;
+  overlay_adblock?: boolean;
   share_activity?: boolean;
   chat_sounds?: boolean;
   download_dir?: string;

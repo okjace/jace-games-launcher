@@ -2,7 +2,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, esc, type Data } from "./api";
-import { PINNABLE, clockText, friendName, friends, isOnline, saveTimer, stats, timer, timerValue, type Friend, type Stats } from "./widgets";
+import {
+  PINNABLE,
+  clockText,
+  friendName,
+  friends,
+  isOnline,
+  saveTimer,
+  stats,
+  timer,
+  timerValue,
+  type Friend,
+  type Stats,
+} from "./widgets";
 
 /**
  * The in-game overlay: see-through (the game shows behind it), with tabs you can turn on or
@@ -20,7 +32,13 @@ const TABS: [string, string][] = [
   ["timer", "Timer"],
   ["system", "System"],
 ];
-const PIN_FOR: Record<string, string> = { home: "clock", notes: "notes", timer: "timer", system: "system", friends: "friends" };
+const PIN_FOR: Record<string, string> = {
+  home: "clock",
+  notes: "notes",
+  timer: "timer",
+  system: "system",
+  friends: "friends",
+};
 const QUICK: [string, string][] = [
   ["Search", "https://duckduckgo.com"],
   ["YouTube", "https://www.youtube.com"],
@@ -38,8 +56,18 @@ let chatWith: Friend | null = null;
 let st: Stats = {};
 let playing: { name: string; started: number } | null = null;
 let tick = 0;
+/** One browser request at a time (opening it takes a moment; a second one used to break it). */
+let busy: Promise<unknown> = Promise.resolve();
+const queue = <T>(f: () => Promise<T>): Promise<T> => {
+  const p = busy.then(f, f);
+  busy = p.catch(() => {});
+  return p;
+};
 
-const enabled = () => (data?.settings.overlay_tabs?.length ? data.settings.overlay_tabs : TABS.map(([t]) => t));
+const enabled = () =>
+  data?.settings.overlay_tabs?.length
+    ? data.settings.overlay_tabs
+    : TABS.map(([t]) => t);
 const pins = () => data?.settings.overlay_pins ?? [];
 
 async function save() {
@@ -50,7 +78,9 @@ async function save() {
 function panel(): string {
   switch (tab) {
     case "home": {
-      const mins = playing ? clockText(Date.now() - playing.started * 1000) : "";
+      const mins = playing
+        ? clockText(Date.now() - playing.started * 1000)
+        : "";
       return `<section class="panel"><h3>Now playing</h3>${playing ? `<p class="ov-game">${esc(playing.name)}</p><p class="muted">${mins} this session</p>` : `<p class="muted">Nothing running from the launcher.</p>`}</section>
         <section class="panel"><h3>Quick links</h3><div class="row">${QUICK.map(([n, u]) => `<button class="btn" data-browse="${esc(u)}">${esc(n)}</button>`).join("")}</div></section>`;
     }
@@ -60,11 +90,17 @@ function panel(): string {
           <button class="btn small" id="ob-home" title="Start page">⌂</button></div>
         <div id="ob-area" class="ob-area"><p class="muted">Loading…</p></div>`;
     case "friends": {
-      if (fr === null) return `<section class="panel"><p class="muted">Connect Jace Social in the launcher's Friends tab to see your friends here.</p></section>`;
+      if (fr === null)
+        return `<section class="panel"><p class="muted">Connect Jace Social in the launcher's Friends tab to see your friends here.</p></section>`;
       const online = fr.filter(isOnline);
       return `<div class="ov-two"><section class="panel"><h3>Online (${online.length})</h3>${
         online.length
-          ? online.map((f) => `<button class="person ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}"><span><b>${esc(friendName(f))}</b><small>${f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online"}</small></span></button>`).join("")
+          ? online
+              .map(
+                (f) =>
+                  `<button class="person ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}"><span><b>${esc(friendName(f))}</b><small>${f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online"}</small></span></button>`,
+              )
+              .join("")
           : `<p class="muted">No friends online right now.</p>`
       }</section>
         <section class="panel"><h3>${chatWith ? `Message ${esc(friendName(chatWith))}` : "Message a friend"}</h3>${chatWith ? `<form id="ov-msg" class="row tight"><input id="ov-msg-text" placeholder="Type a message" maxlength="2000" /><button class="btn primary">Send</button></form><p class="muted small">The whole chat is in the launcher's Friends tab.</p>` : `<p class="muted">Pick a friend.</p>`}</section></div>`;
@@ -88,7 +124,7 @@ function settingsPanel(): string {
   const on = enabled();
   return `<section class="panel"><h3>Overlay tabs</h3><p class="muted small">Turn tabs on or off.</p>${TABS.map(([t, n]) => `<label class="check"><input type="checkbox" data-tab-on="${t}" ${on.includes(t) ? "checked" : ""} /> ${n}</label>`).join("")}</section>
     <section class="panel"><h3>Pinned in game</h3><p class="muted small">Pinned things stay in the top-right corner while you play. Clicks go right through them.</p>${PINNABLE.map(([p, n]) => `<label class="check"><input type="checkbox" data-pin-on="${p}" ${pins().includes(p) ? "checked" : ""} /> ${n}</label>`).join("")}</section>
-    <section class="panel"><h3>Look</h3><label>Darkness <input type="range" min="20" max="95" step="5" id="ov-dark" value="${data?.settings.overlay_opacity ?? 55}" /></label><label>Browser start page <input id="ov-home" value="${esc(data?.settings.overlay_home ?? "https://duckduckgo.com")}" /></label></section>`;
+    <section class="panel"><h3>Look</h3><label>Darkness <input type="range" min="20" max="95" step="5" id="ov-dark" value="${data?.settings.overlay_opacity ?? 55}" /></label><label class="check"><input type="checkbox" id="ov-adblock" ${data?.settings.overlay_adblock !== false ? "checked" : ""} /> Block ads in the browser <small class="muted">(turn off if a web game won't start)</small></label><label>Browser start page <input id="ov-home" value="${esc(data?.settings.overlay_home ?? "https://duckduckgo.com")}" /></label></section>`;
 }
 
 function draw() {
@@ -112,22 +148,39 @@ function draw() {
 /** The browser sits where #ob-area is (and hides on other tabs). */
 async function placeBrowser() {
   const area = document.getElementById("ob-area");
-  if (!area || editing || tab !== "browser") return void invoke("ob_show", { show: false }).catch(() => {});
+  if (!area || editing || tab !== "browser")
+    return void invoke("ob_show", { show: false }).catch(() => {});
   const r = area.getBoundingClientRect();
-  const url = browserUrl || data?.settings.overlay_home || "https://duckduckgo.com";
-  try {
-    const now = await invoke<string | null>("ob_url");
-    if (now) {
-      await invoke("ob_bounds", { x: r.left, y: r.top, w: r.width, h: r.height });
-      await invoke("ob_show", { show: true });
-      browserUrl = now;
-      (document.getElementById("ob-url") as HTMLInputElement | null)?.setAttribute("value", now);
-    } else {
-      browserUrl = await invoke<string>("ob_open", { url, x: r.left, y: r.top, w: r.width, h: r.height });
+  const url =
+    browserUrl || data?.settings.overlay_home || "https://duckduckgo.com";
+  await queue(async () => {
+    try {
+      const now = await invoke<string | null>("ob_url");
+      if (now) {
+        await invoke("ob_bounds", {
+          x: r.left,
+          y: r.top,
+          w: r.width,
+          h: r.height,
+        });
+        await invoke("ob_show", { show: true });
+        browserUrl = now;
+        (
+          document.getElementById("ob-url") as HTMLInputElement | null
+        )?.setAttribute("value", now);
+      } else {
+        browserUrl = await invoke<string>("ob_open", {
+          url,
+          x: r.left,
+          y: r.top,
+          w: r.width,
+          h: r.height,
+        });
+      }
+    } catch (e) {
+      area.innerHTML = `<p class="error">${esc(String(e))}</p>`;
     }
-  } catch (e) {
-    area.innerHTML = `<p class="error">${esc(String(e))}</p>`;
-  }
+  });
 }
 
 async function browse(url: string) {
@@ -138,7 +191,15 @@ async function browse(url: string) {
   if (!area) return;
   const r = area.getBoundingClientRect();
   try {
-    browserUrl = await invoke<string>("ob_open", { url, x: r.left, y: r.top, w: r.width, h: r.height });
+    browserUrl = await queue(() =>
+      invoke<string>("ob_open", {
+        url,
+        x: r.left,
+        y: r.top,
+        w: r.width,
+        h: r.height,
+      }),
+    );
     const input = document.getElementById("ob-url") as HTMLInputElement | null;
     if (input) input.value = browserUrl;
   } catch (e) {
@@ -149,23 +210,46 @@ async function browse(url: string) {
 function wire() {
   const $ = (id: string) => document.getElementById(id);
   $("ov-close")?.addEventListener("click", () => void invoke("overlay_toggle"));
-  document.querySelectorAll<HTMLElement>("[data-ov-tab]").forEach((b) => b.addEventListener("click", () => ((tab = b.dataset.ovTab!), (editing = false), draw(), void refresh())));
-  document.querySelector("[data-ov-edit]")?.addEventListener("click", () => ((editing = !editing), draw()));
+  document
+    .querySelectorAll<HTMLElement>("[data-ov-tab]")
+    .forEach((b) =>
+      b.addEventListener(
+        "click",
+        () => (
+          (tab = b.dataset.ovTab!),
+          (editing = false),
+          draw(),
+          void refresh()
+        ),
+      ),
+    );
+  document
+    .querySelector("[data-ov-edit]")
+    ?.addEventListener("click", () => ((editing = !editing), draw()));
   $("ov-pin")?.addEventListener("click", async () => {
     if (!data) return;
     const id = PIN_FOR[tab];
     const list = pins();
-    data.settings.overlay_pins = list.includes(id) ? list.filter((p) => p !== id) : [...list, id];
+    data.settings.overlay_pins = list.includes(id)
+      ? list.filter((p) => p !== id)
+      : [...list, id];
     await save();
     draw();
   });
-  document.querySelectorAll<HTMLElement>("[data-browse]").forEach((b) => b.addEventListener("click", () => void browse(b.dataset.browse!)));
+  document
+    .querySelectorAll<HTMLElement>("[data-browse]")
+    .forEach((b) =>
+      b.addEventListener("click", () => void browse(b.dataset.browse!)),
+    );
   $("ob-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const v = ($("ob-url") as HTMLInputElement).value.trim();
     if (v) void browse(v);
   });
-  $("ob-home")?.addEventListener("click", () => void browse(data?.settings.overlay_home || "https://duckduckgo.com"));
+  $("ob-home")?.addEventListener(
+    "click",
+    () => void browse(data?.settings.overlay_home || "https://duckduckgo.com"),
+  );
   document.querySelectorAll<HTMLElement>("[data-go]").forEach((b) =>
     b.addEventListener("click", async () => {
       await invoke("ob_go", { action: b.dataset.go });
@@ -177,7 +261,17 @@ function wire() {
     }),
   );
   // Friends: a quick message.
-  document.querySelectorAll<HTMLElement>("[data-chat]").forEach((b) => b.addEventListener("click", () => ((chatWith = fr?.find((f) => f.uuid === b.dataset.chat) ?? null), draw())));
+  document
+    .querySelectorAll<HTMLElement>("[data-chat]")
+    .forEach((b) =>
+      b.addEventListener(
+        "click",
+        () => (
+          (chatWith = fr?.find((f) => f.uuid === b.dataset.chat) ?? null),
+          draw()
+        ),
+      ),
+    );
   $("ov-msg")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const input = $("ov-msg-text") as HTMLInputElement;
@@ -185,7 +279,11 @@ function wire() {
     if (!body || !chatWith) return;
     input.value = "";
     try {
-      await invoke("social_call", { method: "POST", path: "/messages", body: { to: chatWith.uuid, body } });
+      await invoke("social_call", {
+        method: "POST",
+        path: "/messages",
+        body: { to: chatWith.uuid, body },
+      });
       input.placeholder = "Sent!";
     } catch (err) {
       input.value = body;
@@ -205,20 +303,67 @@ function wire() {
     }, 400);
   });
   // Timer.
-  document.querySelectorAll<HTMLElement>("[data-mode]").forEach((b) => b.addEventListener("click", () => (saveTimer({ ...timer(), mode: b.dataset.mode as "stopwatch" | "countdown", running: false, elapsed: 0 }), draw())));
-  document.querySelectorAll<HTMLElement>("[data-mins]").forEach((b) => b.addEventListener("click", () => (saveTimer({ ...timer(), target: Number(b.dataset.mins) * 60_000, running: false, elapsed: 0 }), draw())));
+  document
+    .querySelectorAll<HTMLElement>("[data-mode]")
+    .forEach((b) =>
+      b.addEventListener(
+        "click",
+        () => (
+          saveTimer({
+            ...timer(),
+            mode: b.dataset.mode as "stopwatch" | "countdown",
+            running: false,
+            elapsed: 0,
+          }),
+          draw()
+        ),
+      ),
+    );
+  document
+    .querySelectorAll<HTMLElement>("[data-mins]")
+    .forEach((b) =>
+      b.addEventListener(
+        "click",
+        () => (
+          saveTimer({
+            ...timer(),
+            target: Number(b.dataset.mins) * 60_000,
+            running: false,
+            elapsed: 0,
+          }),
+          draw()
+        ),
+      ),
+    );
   $("ov-start")?.addEventListener("click", () => {
     const tm = timer();
-    saveTimer(tm.running ? { ...tm, running: false, elapsed: tm.elapsed + Date.now() - tm.startedAt } : { ...tm, running: true, startedAt: Date.now() });
+    saveTimer(
+      tm.running
+        ? {
+            ...tm,
+            running: false,
+            elapsed: tm.elapsed + Date.now() - tm.startedAt,
+          }
+        : { ...tm, running: true, startedAt: Date.now() },
+    );
     draw();
   });
-  $("ov-reset")?.addEventListener("click", () => (saveTimer({ ...timer(), running: false, elapsed: 0 }), draw()));
+  $("ov-reset")?.addEventListener(
+    "click",
+    () => (saveTimer({ ...timer(), running: false, elapsed: 0 }), draw()),
+  );
   // Overlay settings.
   document.querySelectorAll<HTMLInputElement>("[data-tab-on]").forEach((c) =>
     c.addEventListener("change", async () => {
       if (!data) return;
       const on = enabled().filter((x) => x !== c.dataset.tabOn);
-      data.settings.overlay_tabs = c.checked ? TABS.map(([x]) => x).filter((x) => on.includes(x) || x === c.dataset.tabOn) : on.length ? on : ["home"];
+      data.settings.overlay_tabs = c.checked
+        ? TABS.map(([x]) => x).filter(
+            (x) => on.includes(x) || x === c.dataset.tabOn,
+          )
+        : on.length
+          ? on
+          : ["home"];
       await save();
       draw();
     }),
@@ -227,25 +372,40 @@ function wire() {
     c.addEventListener("change", async () => {
       if (!data) return;
       const list = pins().filter((p) => p !== c.dataset.pinOn);
-      data.settings.overlay_pins = c.checked ? [...list, c.dataset.pinOn!] : list;
+      data.settings.overlay_pins = c.checked
+        ? [...list, c.dataset.pinOn!]
+        : list;
       await save();
     }),
   );
   $("ov-dark")?.addEventListener("change", async (e) => {
     if (!data) return;
-    data.settings.overlay_opacity = Number((e.target as HTMLInputElement).value);
+    data.settings.overlay_opacity = Number(
+      (e.target as HTMLInputElement).value,
+    );
     await save();
     draw();
   });
+  $("ov-adblock")?.addEventListener("change", async (e) => {
+    if (!data) return;
+    data.settings.overlay_adblock = (e.target as HTMLInputElement).checked;
+    await save();
+    // The browser picks it up when it's opened again.
+    await queue(() => invoke("ob_close"));
+  });
   $("ov-home")?.addEventListener("change", async (e) => {
     if (!data) return;
-    data.settings.overlay_home = (e.target as HTMLInputElement).value.trim() || "https://duckduckgo.com";
+    data.settings.overlay_home =
+      (e.target as HTMLInputElement).value.trim() || "https://duckduckgo.com";
     await save();
   });
 }
 
 async function refresh() {
-  [data, playing] = await Promise.all([api.library().catch(() => data), api.nowPlaying().catch(() => null)]);
+  [data, playing] = await Promise.all([
+    api.library().catch(() => data),
+    api.nowPlaying().catch(() => null),
+  ]);
   if (tab === "friends") fr = await friends();
   if (tab === "system") st = await stats();
 }
@@ -254,6 +414,8 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") void invoke("overlay_toggle");
 });
 window.addEventListener("resize", () => void placeBrowser());
+// Esc pressed inside a web page in the browser.
+void listen("overlay-esc", () => void invoke("overlay_toggle"));
 void listen("overlay-open", async () => {
   await refresh();
   editing = false;
