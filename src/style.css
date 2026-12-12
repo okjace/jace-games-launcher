@@ -294,3 +294,4 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .lib-store { display: flex; flex-direction: column; gap: 8px; }
 .lib-store p { margin: 0; }
 .lib-shot { height: 90px; width: 160px; object-fit: cover; border-radius: 10px; cursor: pointer; flex: none; }
+.store-search { width: 100%; max-width: 460px; margin: 4px 0 8px; padding: 9px 16px; border-radius: 999px; }

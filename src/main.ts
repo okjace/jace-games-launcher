@@ -222,16 +222,20 @@ function storeView(): string {
   const shown = storeCache.catalog.filter((g) => allowed(g.rating));
   const hidden = storeCache.catalog.length - shown.length;
   const os = osName as "windows" | "macos" | "linux";
+  const words = (g: { name: string; genre?: string; description?: string; tagline?: string; by?: string; tags?: string[]; studio?: { name: string } | null }) =>
+    esc(`${g.name} ${g.genre ?? ""} ${g.tagline ?? ""} ${g.description ?? ""} ${g.studio?.name ?? g.by ?? ""} ${(g.tags ?? []).join(" ")}`.toLowerCase());
   return `<h1>Store <span class="pill">Every game is free</span></h1>
+    <input type="search" id="store-search" class="store-search" placeholder="Search games" value="${esc(storeSearch)}" />
+    <p class="muted" id="store-none" hidden>No games match that.</p>
     <h2>Play right away</h2>
     <div class="grid">${storeCache.web
-      .map((g) => `<div class="card">${tile(g)}<b>${esc(g.name)}</b><div class="row tight"><button class="btn small primary" data-webplay="${esc(g.id)}">Play</button>${have.has(g.id) ? `<span class="muted small">In library</span>` : `<button class="btn small" data-webadd="${esc(g.id)}">Add</button>`}</div></div>`)
+      .map((g) => `<div class="card" data-search="${words(g as never)}">${tile(g)}<b>${esc(g.name)}</b><div class="row tight"><button class="btn small primary" data-webplay="${esc(g.id)}">Play</button>${have.has(g.id) ? `<span class="muted small">In library</span>` : `<button class="btn small" data-webadd="${esc(g.id)}">Add</button>`}</div></div>`)
       .join("") || `<p class="muted">Couldn't reach Jace Games. Check your internet.</p>`}</div>
     <h2>Download</h2>
     <div class="grid">${shown
       .map((g) => {
         void os;
-        return `<div class="card"><div class="art clickable" data-storegame="${esc(g.id)}">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}<span>${esc(initials(g.name))}</span></div><b class="clickable" data-storegame="${esc(g.id)}">${esc(g.name)}</b><small>${esc(g.genre)} · ${esc(ratingLabel(g.rating))}${g.studio ? ` · ${esc(g.studio.name)}` : g.by ? ` · ${esc(g.by)}` : ""}</small><small class="desc">${esc(g.tagline || g.description)}</small>
+        return `<div class="card" data-search="${words(g)}"><div class="art clickable" data-storegame="${esc(g.id)}">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}<span>${esc(initials(g.name))}</span></div><b class="clickable" data-storegame="${esc(g.id)}">${esc(g.name)}</b><small>${esc(g.genre)} · ${esc(ratingLabel(g.rating))}${g.studio ? ` · ${esc(g.studio.name)}` : g.by ? ` · ${esc(g.by)}` : ""}</small><small class="desc">${esc(g.tagline || g.description)}</small>
           <div class="row tight">${downloadButton(g)}<button class="btn small" data-storegame="${esc(g.id)}">Details</button></div></div>`;
       })
       .join("") || `<p class="muted">Nothing here right now.</p>`}</div>
@@ -281,6 +285,26 @@ function downloadInner(g: CatalogGame, version?: StoreVersion): string {
   return `<button class="btn small ${old ? "" : "primary"}" data-download="${esc(g.id)}" ${v ? `data-version="${esc(v.id)}"` : ""}>${p?.state === "error" ? "Try again" : old ? `Download ${esc(version.version)}` : "Download (free)"}</button>`;
 }
 const ratingLabel = (r: string) => ({ everyone: "Everyone", teen: "Teen", mature: "Mature", violent: "Violent" })[r] ?? "Not rated";
+
+/** The store's search (kept while you look at game pages). */
+let storeSearch = "";
+function applyStoreSearch() {
+  const w = storeSearch.toLowerCase().split(/\s+/).filter(Boolean);
+  let any = false;
+  document.querySelectorAll<HTMLElement>("[data-search]").forEach((c) => {
+    const ok = w.every((x) => c.dataset.search!.includes(x));
+    c.hidden = !ok;
+    any ||= ok;
+  });
+  const none = document.getElementById("store-none");
+  if (none) none.hidden = any;
+}
+document.addEventListener("input", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.id !== "store-search") return;
+  storeSearch = t.value;
+  applyStoreSearch();
+});
 
 /** Redraws just this game's download areas (the list card, and its page). */
 function paintDownload(id: string) {
@@ -374,6 +398,7 @@ function render() {
     }</main></div>
     <div id="update"></div>`;
   wire();
+  if (tab === "store" && storeSearch) applyStoreSearch();
   updateBanner();
   void showPlaying();
 }
