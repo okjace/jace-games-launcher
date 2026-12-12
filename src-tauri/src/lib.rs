@@ -86,7 +86,7 @@ fn sync_overlay_key(app: &AppHandle) {
     // (they win over every app). Only the installed copy does this (not a test file being run).
     if overlay::desktop().contains("labwc") && setup::is_installed_copy() {
         if s.overlay_on && s.overlay_always {
-            let _ = overlay::setup_labwc(&s.overlay_key, &instance::overlay_command());
+            let _ = overlay::setup_labwc(&s.overlay_key, &instance::overlay_command(), pins_corner(app));
         } else {
             overlay::remove_labwc();
         }
@@ -105,6 +105,17 @@ fn sync_overlay_key(app: &AppHandle) {
             p.shortcut = Some(k);
         }
     }
+}
+
+/// Top-right corner of the main screen, for the pin panel (320 wide, 16 from the edges).
+fn pins_corner(app: &AppHandle) -> (i32, i32) {
+    let w = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.size().to_logical::<f64>(m.scale_factor()).width)
+        .unwrap_or(1920.0);
+    ((w - 336.0).max(0.0) as i32, 16)
 }
 
 /// After settings change (overlay on/off, its key, "always").
@@ -256,7 +267,7 @@ fn desktop_name() -> String {
 #[tauri::command]
 fn setup_desktop_key(app: AppHandle) -> Result<(), String> {
     let key = library::load(&app).settings.overlay_key;
-    overlay::setup_labwc(&key, &instance::overlay_command())
+    overlay::setup_labwc(&key, &instance::overlay_command(), pins_corner(&app))
 }
 
 /// The command that opens the overlay, for a keyboard shortcut in the system's settings.
@@ -442,11 +453,14 @@ fn library_add(app: AppHandle, games: Vec<Game>) -> Result<Data, String> {
 }
 
 pub fn run() {
-    // Linux: the WebKit inside the AppImage crashes on some machines when it hands graphics
-    // to the system's GPU library through DMA-BUF (sites with video or WebGL). Use the safe path.
+    // Linux: the WebKit inside the AppImage crashes on some machines when video hands frames
+    // to the system's GPU library through DMA-BUF. Video takes the safe path; the rest of the
+    // drawing keeps DMA-BUF (turning that off breaks see-through windows like the overlay).
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    for var in ["WEBKIT_GST_DMABUF_SINK_DISABLED", "WEBKIT_GST_DISABLE_GL_SINK"] {
+        if std::env::var_os(var).is_none() {
+            std::env::set_var(var, "1");
+        }
     }
     // If the launcher ever crashes, say why in crash.log (in the launcher's data folder).
     let default_hook = std::panic::take_hook();

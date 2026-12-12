@@ -145,7 +145,7 @@ pub fn desktop() -> String {
 
 /// Adds the overlay key to labwc's own shortcuts (works in every app), after backing up rc.xml,
 /// then tells labwc to reload. Replaces an earlier one this launcher added.
-pub fn setup_labwc(key: &str, command: &str) -> Result<(), String> {
+pub fn setup_labwc(key: &str, command: &str, corner: (i32, i32)) -> Result<(), String> {
     if !desktop().contains("labwc") {
         return Err("This only works on the labwc desktop.".into());
     }
@@ -154,8 +154,8 @@ pub fn setup_labwc(key: &str, command: &str) -> Result<(), String> {
     let rc = dir.join("rc.xml");
     let _ = fs::create_dir_all(&dir);
     let old = fs::read_to_string(&rc).unwrap_or_else(|_| "<?xml version=\"1.0\"?>\n<labwc_config>\n</labwc_config>\n".into());
-    let text = with_bind(&old, &k, command)?;
-    if text == old || old.contains(&bind_text(&k, command)) {
+    let text = with_rules(&with_bind(&old, &k, command)?, corner)?;
+    if text == old {
         return Ok(()); // already there
     }
     // Back up the original once (before the launcher ever changed it).
@@ -173,18 +173,45 @@ fn bind_text(k: &str, command: &str) -> String {
     format!("<!-- jace-games-overlay --><keybind key=\"{k}\"><action name=\"Execute\" command=\"{cmd}\" /></keybind><!-- /jace-games-overlay -->")
 }
 
+/// Window rules: the pin panel and the overlay stay on top of other windows (on Wayland apps
+/// can't do that themselves), and the pin panel goes to the top-right corner.
+fn rules_text(corner: (i32, i32)) -> String {
+    format!(
+        "<!-- jace-games-rules --><windowRule identifier=\"jace-games-launcher\" title=\"Jace Games pins\" skipTaskbar=\"yes\" skipWindowSwitcher=\"yes\" ignoreFocusRequest=\"yes\"><action name=\"ToggleAlwaysOnTop\" /><action name=\"MoveTo\" x=\"{}\" y=\"{}\" /></windowRule><windowRule identifier=\"jace-games-launcher\" title=\"Jace Games overlay\" skipTaskbar=\"yes\" skipWindowSwitcher=\"yes\"><action name=\"ToggleAlwaysOnTop\" /></windowRule><!-- /jace-games-rules -->",
+        corner.0, corner.1
+    )
+}
+
+fn strip(text: &str, start: &str, end: &str) -> String {
+    let mut t = text.to_string();
+    if let (Some(a), Some(b)) = (t.find(start), t.find(end)) {
+        if a < b {
+            t.replace_range(a..b + end.len(), "");
+        }
+    }
+    t
+}
+
+fn with_rules(text: &str, corner: (i32, i32)) -> Result<String, String> {
+    let mut text = strip(text, "<!-- jace-games-rules -->", "<!-- /jace-games-rules -->");
+    let rules = rules_text(corner);
+    if let Some(i) = text.find("<windowRules>") {
+        text.insert_str(i + "<windowRules>".len(), &format!("\n    {rules}"));
+    } else if let Some(i) = text.rfind("</labwc_config>") {
+        text.insert_str(i, &format!("  <windowRules>\n    {rules}\n  </windowRules>\n"));
+    } else {
+        return Err("labwc's rc.xml doesn't look right, so it was left alone.".into());
+    }
+    Ok(text)
+}
+
 /// Takes out the keybind this launcher added (overlay turned off).
 pub fn remove_labwc() {
     let Some(rc) = dirs::config_dir().map(|d| d.join("labwc").join("rc.xml")) else { return };
     let Ok(text) = fs::read_to_string(&rc) else { return };
-    if let (Some(a), Some(b)) = (text.find("<!-- jace-games-overlay -->"), text.find("<!-- /jace-games-overlay -->")) {
-        if a < b {
-            let mut t = text.clone();
-            t.replace_range(a..b + "<!-- /jace-games-overlay -->".len(), "");
-            if fs::write(&rc, t).is_ok() {
-                let _ = std::process::Command::new("labwc").arg("--reconfigure").status();
-            }
-        }
+    let t = strip(&strip(&text, "<!-- jace-games-overlay -->", "<!-- /jace-games-overlay -->"), "<!-- jace-games-rules -->", "<!-- /jace-games-rules -->");
+    if t != text && fs::write(&rc, t).is_ok() {
+        let _ = std::process::Command::new("labwc").arg("--reconfigure").status();
     }
 }
 
@@ -226,6 +253,12 @@ mod tests {
         let empty = with_bind("<labwc_config>\n</labwc_config>\n", "C-S-o", "x").unwrap();
         assert!(empty.contains("<keyboard>") && empty.ends_with("</labwc_config>\n"));
         assert!(with_bind("garbage", "C-S-o", "x").is_err());
+        let r1 = with_rules(&twice, (1584, 16)).unwrap();
+        let r2 = with_rules(&r1, (1000, 16)).unwrap();
+        assert!(r2.contains("<windowRules>") && r2.contains("x=\"1000\"") && !r2.contains("1584") && r2.matches("<!-- jace-games-rules -->").count() == 1);
+        assert!(r2.find("</windowRules>").unwrap() < r2.find("</labwc_config>").unwrap());
+        assert!(r2.find("</keyboard>").unwrap() < r2.find("<windowRules>").unwrap());
+        println!("{r2}");
         println!("{twice}");
     }
 }
