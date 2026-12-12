@@ -8,7 +8,20 @@ import { friendName, friendPic, type Friend } from "./widgets";
  * every 3 seconds while it's open. Only the message list is redrawn, so what you're typing stays.
  */
 
-type Message = { id: number | string; body: string; created_at: string; sender?: string | Friend };
+type Attachment = { url?: string; name?: string; type?: string; width?: number; height?: number };
+type Message = { id: number | string; body: string; created_at: string; sender?: string | Friend; attachments?: Attachment[] };
+
+/** Photos show in the chat; other files are a link that opens in the normal browser. */
+function attachmentsHtml(list?: Attachment[]): string {
+  return (list ?? [])
+    .filter((a) => a.url && /^https:\/\//.test(a.url))
+    .map((a) =>
+      (a.type ?? "").startsWith("image/")
+        ? `<img class="att" src="${esc(a.url!)}" alt="${esc(a.name ?? "Photo")}" loading="lazy" data-open="${esc(a.url!)}" />`
+        : `<button class="link att-file" data-open="${esc(a.url!)}">📎 ${esc(a.name ?? "File")}</button>`,
+    )
+    .join("");
+}
 export type Group = { id: string; name?: string | null; members?: Friend[]; unread?: number; last_message_at?: string };
 export type Chat = { kind: "dm" | "group"; id: string; title: string };
 
@@ -71,7 +84,7 @@ function messagesHtml(): string {
       const day = when.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
       const sep = day !== lastDay ? `<p class="day">${esc(day)}</p>` : "";
       lastDay = day;
-      return `${sep}<div class="msg ${mine ? "me" : ""}">${mine || !who ? "" : friendPic(who, 26)}<div><small>${esc(mine ? "You" : who ? friendName(who) : "Someone")} · ${esc(when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</small><p>${esc(m.body)}</p></div></div>`;
+      return `${sep}<div class="msg ${mine ? "me" : ""}">${mine || !who ? "" : friendPic(who, 26)}<div><small>${esc(mine ? "You" : who ? friendName(who) : "Someone")} · ${esc(when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</small>${m.body ? `<p>${esc(m.body)}</p>` : ""}${attachmentsHtml(m.attachments)}</div></div>`;
     })
     .join("");
 }
@@ -126,6 +139,11 @@ async function load(first: boolean) {
 export function wireChat() {
   if (!chat) return;
   paint(true);
+  // Photos and files open in the normal browser (bigger, and files can be saved there).
+  document.getElementById("ov-msgs")?.addEventListener("click", (e) => {
+    const url = (e.target as HTMLElement).closest<HTMLElement>("[data-open]")?.dataset.open;
+    if (url) void invoke("open_link", { url }).catch(() => {});
+  });
   const form = document.getElementById("ov-chat-form");
   const input = document.getElementById("ov-chat-text") as HTMLInputElement | null;
   form?.addEventListener("submit", async (e) => {

@@ -235,3 +235,5 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .ov-chat form input { flex: 1; }
 .msgs .day { align-self: center; font-size: 11px; color: var(--muted); margin: 6px 0 0; }
 .unread { color: #22c55e; }
+.msg img.att { display: block; max-width: 260px; max-height: 220px; border-radius: 10px; margin-top: 6px; cursor: zoom-in; }
+.msg .att-file { display: block; margin-top: 4px; }
