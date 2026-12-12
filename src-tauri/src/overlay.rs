@@ -85,9 +85,11 @@ pub fn pins_show(app: &AppHandle, show: bool) {
         let pos = m.position().to_logical::<f64>(scale);
         let _ = w.set_position(LogicalPosition::new(pos.x + size.width - 336.0, pos.y + 16.0));
     }
-    let _ = w.set_ignore_cursor_events(true);
-    let _ = w.set_always_on_top(true);
+    // Show first: on Linux the window must exist on screen before clicks can pass through it
+    // (asking earlier crashes the windowing library).
     let _ = w.show();
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_ignore_cursor_events(true);
 }
 
 static SYS: Mutex<Option<sysinfo::System>> = Mutex::new(None);
