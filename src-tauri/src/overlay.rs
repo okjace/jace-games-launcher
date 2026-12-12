@@ -39,7 +39,22 @@ pub fn browser_open(app: &AppHandle, url: &str, x: f64, y: f64, w: f64, h: f64) 
         return Ok(url.to_string());
     }
     let window = app.get_window("overlay").ok_or("The overlay isn't open.")?;
-    window.add_child(WebviewBuilder::new(BROWSER, WebviewUrl::External(url.clone())), LogicalPosition::new(x, y), LogicalSize::new(w.max(50.0), h.max(50.0))).map_err(|e| e.to_string())?;
+    let nav_app = app.clone();
+    let builder = WebviewBuilder::new(BROWSER, WebviewUrl::External(url.clone()))
+        // Only web pages (no file:, javascript: or app links).
+        .on_navigation(|u| matches!(u.scheme(), "https" | "http" | "about" | "blob" | "data"))
+        // Pop-ups and "open in new tab" links open right here instead of a new window.
+        .on_new_window(move |u, _| {
+            if matches!(u.scheme(), "https" | "http") {
+                if let Some(wv) = nav_app.get_webview(BROWSER) {
+                    let _ = wv.navigate(u);
+                }
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        // No downloads from the overlay's browser.
+        .on_download(|_, _| false);
+    window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w.max(50.0), h.max(50.0))).map_err(|e| e.to_string())?;
     Ok(url.to_string())
 }
 

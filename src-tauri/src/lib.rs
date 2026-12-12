@@ -442,6 +442,25 @@ fn library_add(app: AppHandle, games: Vec<Game>) -> Result<Data, String> {
 }
 
 pub fn run() {
+    // Linux: the WebKit inside the AppImage crashes on some machines when it hands graphics
+    // to the system's GPU library through DMA-BUF (sites with video or WebGL). Use the safe path.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    // If the launcher ever crashes, say why in crash.log (in the launcher's data folder).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(dir) = dirs::data_dir().map(|d| d.join("company.jace.gameslauncher")) {
+            let _ = std::fs::create_dir_all(&dir);
+            let line = format!("{} v{}: {info}\n", library::now(), env!("CARGO_PKG_VERSION"));
+            let path = dir.join("crash.log");
+            let old = std::fs::read_to_string(&path).unwrap_or_default();
+            let keep: String = old.lines().rev().take(50).collect::<Vec<_>>().into_iter().rev().map(|l| format!("{l}\n")).collect();
+            let _ = std::fs::write(&path, keep + &line);
+        }
+        default_hook(info);
+    }));
     let uninstall = std::env::args().any(|a| a == "--uninstall");
     // A newer (or different) copy closes an older running one and carries on.
     if !uninstall {
