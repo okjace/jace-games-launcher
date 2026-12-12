@@ -15,6 +15,7 @@ export type Game = {
   last_played?: number | null;
   added: number;
   rating?: string | null;
+  first_run?: string | null;
 };
 export type Settings = {
   overlay_key: string;

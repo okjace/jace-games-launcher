@@ -101,6 +101,41 @@ fn command_for(game: &Game) -> Command {
 /// Steam games and links can't be followed, so they don't.
 pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<bool, String> {
     match game.kind {
+        Kind::App if game.first_run.is_some() => {
+            // Run the first-run script (and wait for it), then the game.
+            let script = std::path::PathBuf::from(game.first_run.clone().unwrap_or_default());
+            let game = game.clone();
+            std::thread::spawn(move || {
+                let mut cmd = if script.extension().is_some_and(|e| e == "bat" || e == "cmd") {
+                    let mut c = Command::new("cmd");
+                    c.args(["/C"]).arg(&script);
+                    c
+                } else if script.extension().is_some_and(|e| e == "ps1") {
+                    let mut c = Command::new("powershell");
+                    c.args(["-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
+                    c
+                } else {
+                    Command::new(&script)
+                };
+                if let Some(d) = script.parent() {
+                    cmd.current_dir(d);
+                }
+                let _ = cmd.stdout(Stdio::null()).stderr(Stdio::null()).status();
+                let mut g = game;
+                g.first_run = None;
+                match command_for(&g).spawn() {
+                    Ok(mut child) => {
+                        let started = Instant::now();
+                        set_running(Some(child.id()), None);
+                        let _ = child.wait();
+                        set_running(None, None);
+                        done(started.elapsed().as_secs());
+                    }
+                    Err(_) => done(0),
+                }
+            });
+            Ok(true)
+        }
         Kind::App => {
             let mut child = command_for(game).spawn().map_err(|e| format!("Couldn't start {}: {e}", game.name))?;
             let started = Instant::now();

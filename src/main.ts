@@ -702,7 +702,7 @@ async function openLibrary() {
     if (p.state === "done" && g?.published) void fetch(`${GAMES_SITE}/api/launcher/games/${g.id}/downloaded`, { method: "POST" }).catch(() => {});
     if (p.state === "done" && g) {
       if (p.kind === "installed" && p.run && data.settings.auto_add !== false) {
-        data = await api.add([newGame({ id: `store-${g.id}`, name: g.name, kind: "app", target: p.run, source: "store", image: g.image ?? null, rating: g.rating })]);
+        data = await api.add([newGame({ id: `store-${g.id}`, name: g.name, kind: "app", target: p.run, source: "store", image: g.image ?? null, rating: g.rating, first_run: (p as { first_run?: string | null }).first_run ?? null })]);
         toast(`${g.name} is in your library. Have fun!`);
       } else if (p.kind === "installer") toast(`${g.name}'s installer opened. When it's done, add the game with Add games → Choose a program.`);
       else toast(`${g.name} was saved to your downloads folder.`);
@@ -737,7 +737,7 @@ async function openLibrary() {
       const file = v?.files[os];
       version = v?.version;
       spec = file
-        ? { id: g.id, name: g.name, url: file.url, github: null, assets: null, page: null, size: file.size, sha256: file.sha256 || null }
+        ? { id: g.id, name: g.name, url: file.url, github: null, assets: null, page: null, size: file.size, sha256: file.sha256 || null, start: (file as { start?: string }).start ?? null, first_run: (file as { first_run?: string }).first_run ?? null }
         : { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage, size: null, sha256: null };
     }
     progress.set(g.id, { ...(resume ?? { got: 0, total: 0 }), state: "resolving", spec, version, speed: 0 });

@@ -51,6 +51,9 @@ pub struct Game {
     /// Steam games get theirs from Steam's age and content notes; None until checked.
     #[serde(default)]
     pub rating: Option<String>,
+    /// A script to run once before the game's first start (from a store zip); cleared after it runs.
+    #[serde(default)]
+    pub first_run: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]

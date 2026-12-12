@@ -47,11 +47,18 @@ pub struct Spec {
     /// Uploaded files (Gameworks): the exact size, and the SHA-256 the publisher gave, checked after downloading.
     pub size: Option<u64>,
     pub sha256: Option<String>,
+    /// For a zip: the program inside it that starts the game, and a script to run once before the first play.
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub first_run: Option<String>,
 }
 
 #[derive(Serialize, Clone, Default)]
 pub struct Progress {
     pub id: String,
+    /// The first-run script found in the unpacked game (full path).
+    pub first_run: Option<String>,
     /// resolving, downloading, unpacking, done, page (opened the download page), error
     pub state: String,
     pub got: u64,
@@ -158,7 +165,9 @@ pub fn start(app: AppHandle, spec: Spec, dir: PathBuf) {
                     match unpacked {
                         Ok(()) => {
                             let _ = fs::remove_file(&file);
-                            done("installed", find_program(&to, &spec.name));
+                            let run = spec.start.as_deref().and_then(|p| inside(&to, p)).or_else(|| find_program(&to, &spec.name));
+                            let first = spec.first_run.as_deref().and_then(|p| inside(&to, p));
+                            emit(Progress { state: "done".into(), path: Some(file.to_string_lossy().into()), run: run.map(|r| r.to_string_lossy().into()), first_run: first.map(|r| r.to_string_lossy().into()), kind: Some("installed".into()), ..base.clone() });
                         }
                         Err(e) => fail(format!("Couldn't unpack it: {e}")),
                     }
@@ -315,6 +324,27 @@ fn unzip(file: &Path, to: &Path) -> Result<(), String> {
 
 /// The game's program in an unpacked folder: the best-matching .exe (Windows), .app (Mac),
 /// or AppImage/runnable file (Linux), skipping uninstallers and helpers.
+/// A file inside the unpacked game (the publisher's path), made runnable. Nothing outside the folder.
+fn inside(dir: &Path, rel: &str) -> Option<PathBuf> {
+    let root = fs::canonicalize(dir).ok()?;
+    // Zips often have one top folder: try the path as given, then inside that folder.
+    let mut tries = vec![root.join(rel)];
+    if let Ok(mut e) = fs::read_dir(&root) {
+        if let (Some(Ok(only)), None) = (e.next(), e.next()) {
+            if only.path().is_dir() {
+                tries.push(only.path().join(rel));
+            }
+        }
+    }
+    let p = tries.into_iter().filter_map(|p| fs::canonicalize(p).ok()).find(|p| p.starts_with(&root) && p.exists())?;
+    #[cfg(unix)]
+    if p.is_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o755));
+    }
+    Some(p)
+}
+
 /// .tar.gz / .tar.xz with the system's tar (on Linux, macOS and Windows 10+).
 fn untar(file: &Path, to: &Path) -> Result<(), String> {
     fs::create_dir_all(to).map_err(|e| e.to_string())?;

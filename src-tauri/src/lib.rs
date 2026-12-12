@@ -395,6 +395,8 @@ fn play(app: AppHandle, id: String) -> Result<(), String> {
     let settings = data.settings.clone();
     if let Some(g) = data.games.iter_mut().find(|g| g.id == id) {
         g.last_played = Some(library::now());
+        // The first-run script runs this time only.
+        g.first_run = None;
     }
     library::save(&app, &data)?;
     let done_app = app.clone();
