@@ -115,6 +115,7 @@ pub fn open(sign_in: bool) -> Result<(), String> {
         }
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    crate::launch::clean_env(&mut cmd);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;

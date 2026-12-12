@@ -83,6 +83,30 @@ fn command_for(game: &Game) -> Command {
     }
     cmd
 }
+/// The launcher runs as an AppImage, which points LD_LIBRARY_PATH and friends at its own bundled
+/// libraries. Games must not get those: an older bundled library broke /bin/sh, so start scripts
+/// like SuperTuxKart's run_game.sh died before the game opened. Games get the system's own setup.
+pub fn clean_env(cmd: &mut Command) {
+    let Some(appdir) = std::env::var_os("APPDIR").map(|a| a.to_string_lossy().to_string()).filter(|a| !a.is_empty()) else { return };
+    for (k, v) in std::env::vars_os() {
+        let (k, v) = (k.to_string_lossy().to_string(), v.to_string_lossy().to_string());
+        let ours = ["LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PERLLIB", "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "GDK_BACKEND", "GIO_LAUNCHED_DESKTOP_FILE", "GIO_LAUNCHED_DESKTOP_FILE_PID"].contains(&k.as_str())
+            || k.starts_with("GST_")
+            || k.starts_with("GTK_")
+            || k.starts_with("GDK_PIXBUF")
+            || k == "GIO_MODULE_DIR"
+            || k.starts_with("QT_PLUGIN")
+            || k.starts_with("WEBKIT_");
+        if ours {
+            cmd.env_remove(&k);
+        } else if v.contains(&appdir) {
+            // Lists like PATH and XDG_DATA_DIRS: keep the system's entries only.
+            let kept: Vec<&str> = v.split(':').filter(|p| !p.is_empty() && !p.contains(&appdir)).collect();
+            if kept.is_empty() { cmd.env_remove(&k) } else { cmd.env(&k, kept.join(":")) };
+        }
+    }
+}
+
 fn command_base(game: &Game) -> Command {
     let path = std::path::Path::new(&game.target);
     let mut cmd;
@@ -109,6 +133,7 @@ fn command_base(game: &Game) -> Command {
         cmd.current_dir(d);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    clean_env(&mut cmd);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -156,6 +181,7 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
                 if let Some(d) = script.parent() {
                     cmd.current_dir(d);
                 }
+                clean_env(&mut cmd);
                 let _ = cmd.stdout(Stdio::null()).stderr(Stdio::null()).status();
                 let mut g = game;
                 g.first_run = None;
@@ -245,7 +271,9 @@ pub fn open(target: &str) -> Result<(), String> {
     } else if cfg!(target_os = "macos") {
         Command::new("open").arg(target).spawn()
     } else {
-        Command::new("xdg-open").arg(target).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        let mut c = Command::new("xdg-open");
+        clean_env(&mut c);
+        c.arg(target).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
     };
     status.map(|_| ()).map_err(|e| format!("Couldn't open {target}: {e}"))
 }
