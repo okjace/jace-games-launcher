@@ -259,6 +259,7 @@ function downloadInner(g: CatalogGame, version?: StoreVersion): string {
   const dl = v ? v.files[os]?.url : g.downloads[os];
   const p = progress.get(g.id);
   const direct = dl || (!v && g.github);
+  if (!direct && g.web_url) return `<button class="btn small primary" data-open="${esc(g.web_url)}">▶ Play in the browser</button>`;
   if (!direct) return `<span class="muted small">Not for this computer</span>`;
   const id = esc(g.id);
   if (p && ["resolving", "downloading", "unpacking", "paused"].includes(p.state)) {
