@@ -295,3 +295,9 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .lib-store p { margin: 0; }
 .lib-shot { height: 90px; width: 160px; object-fit: cover; border-radius: 10px; cursor: pointer; flex: none; }
 .store-search { width: 100%; max-width: 460px; margin: 4px 0 8px; padding: 9px 16px; border-radius: 999px; }
+.ach-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.ach { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; opacity: .75; }
+.ach.got { opacity: 1; border-color: var(--accent); }
+.ach > span:first-child { font-size: 20px; }
+.ach b, .ach small { display: block; }
+.ach > span:nth-child(2) { flex: 1; min-width: 0; }

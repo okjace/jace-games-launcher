@@ -399,6 +399,22 @@ fn play(app: AppHandle, id: String) -> Result<(), String> {
         g.first_run = None;
     }
     library::save(&app, &data)?;
+    // Store games get a play key for achievements (JACE_PLAY_TOKEN); never blocks starting the game.
+    let store_id = id.strip_prefix("store-").filter(|x| x.len() == 36).map(String::from);
+    launch::set_next_env(vec![]);
+    if let Some(gid) = store_id {
+        // At most 3 seconds (offline: the game just starts without achievements).
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (a2, g2) = (app.clone(), gid.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(games_site::call(&a2, "POST", "/play/start", Some(serde_json::json!({ "game": g2 }))));
+        });
+        if let Ok(Ok(v)) = rx.recv_timeout(std::time::Duration::from_secs(3)) {
+            if let (Some(t), Some(api)) = (v.get("token").and_then(|t| t.as_str()), v.get("api").and_then(|t| t.as_str())) {
+                launch::set_next_env(vec![("JACE_PLAY_TOKEN".into(), t.into()), ("JACE_PLAY_API".into(), api.into()), ("JACE_GAME_ID".into(), gid)]);
+            }
+        }
+    }
     let done_app = app.clone();
     let done_id = id.clone();
     let followed = launch::start(&game, move |seconds| {

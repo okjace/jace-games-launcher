@@ -316,6 +316,7 @@ function paintDownload(id: string) {
   });
 }
 
+const achCache = new Map<string, { name: string; description: string; unlocked_at: string | null; percent: number; hidden: boolean }[] | null>();
 /** A store game in the library: its tagline, screenshots and latest version, from the store. */
 function storeInfo(g: Game): string {
   if (g.source !== "store") return "";
@@ -326,9 +327,20 @@ function storeInfo(g: Game): string {
   const s = storeCache.catalog.find((x) => `store-${x.id}` === g.id);
   if (!s) return "";
   const shots = (s.screenshots ?? []).slice(0, 4);
+  const ach = achCache.get(s.id);
+  if (ach === undefined && /^[0-9a-f-]{36}$/.test(s.id)) {
+    achCache.set(s.id, null);
+    void invoke<{ achievements: { name: string; description: string; unlocked_at: string | null; percent: number; hidden: boolean }[] }>("games_call", { method: "GET", path: `/play/games/${s.id}/achievements`, body: null })
+      .then((r) => (achCache.set(s.id, r.achievements), render()))
+      .catch(() => achCache.set(s.id, []));
+  }
+  const achHtml = ach && ach.length
+    ? `<h3>Achievements <span class="muted small">${ach.filter((a) => a.unlocked_at).length} of ${ach.length}</span></h3><div class="ach-list">${ach.map((a) => `<div class="ach ${a.unlocked_at ? "got" : ""}"><span>${a.unlocked_at ? "🏆" : a.hidden ? "❔" : "🔒"}</span><span><b>${esc(a.name)}</b><small>${esc(a.description)}</small></span><small class="muted">${a.percent}%</small></div>`).join("")}</div>`
+    : "";
   return `<section class="panel lib-store">
     <p>${esc(s.tagline || s.description)}</p>
     ${shots.length ? `<div class="gp-shots">${shots.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" class="lib-shot" data-storegame="${esc(s.id)}" />`).join("")}</div>` : ""}
+    ${achHtml}
     <small class="muted">${esc(s.genre)} · ${esc(ratingLabel(s.rating))}${s.latest ? ` · newest version ${esc(s.latest.version)}` : ""}${s.studio ? ` · by ${esc(s.studio.name)}` : s.by ? ` · by ${esc(s.by)}` : ""}</small>
   </section>`;
 }

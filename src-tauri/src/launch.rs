@@ -5,6 +5,14 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Instant;
 
+/// Extra environment for the next game started (the achievements play key).
+static NEXT_ENV: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+pub fn set_next_env(env: Vec<(String, String)>) {
+    if let Ok(mut e) = NEXT_ENV.lock() {
+        *e = env;
+    }
+}
+
 /// What's running now, so the overlay can close it: the program's process, or the game's folder.
 static RUNNING: Mutex<(Option<u32>, Option<String>)> = Mutex::new((None, None));
 
@@ -67,6 +75,15 @@ fn set_running(pid: Option<u32>, folder: Option<String>) {
 
 /// How a program starts on this system (an .app on macOS, a .desktop file on Linux, anything else directly).
 fn command_for(game: &Game) -> Command {
+    let mut cmd = command_base(game);
+    if let Ok(mut e) = NEXT_ENV.lock() {
+        for (k, v) in e.drain(..) {
+            cmd.env(k, v);
+        }
+    }
+    cmd
+}
+fn command_base(game: &Game) -> Command {
     let path = std::path::Path::new(&game.target);
     let mut cmd;
     if cfg!(target_os = "macos") && game.target.ends_with(".app") {
