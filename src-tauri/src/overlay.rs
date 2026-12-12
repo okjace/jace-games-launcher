@@ -74,7 +74,11 @@ pub fn browser_open(app: &AppHandle, url: &str, x: f64, y: f64, w: f64, h: f64, 
             tauri::webview::NewWindowResponse::Deny
         })
         // No downloads from the overlay's browser.
-        .on_download(|_, _| false);
+        .on_download(|_, _| false)
+        // The address bar follows the page.
+        .on_page_load(|wv, p| {
+            let _ = wv.app_handle().emit("ob-url", p.url().to_string());
+        });
     window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(w.max(50.0), h.max(50.0))).map_err(|e| e.to_string())?;
     Ok(url.to_string())
 }

@@ -414,6 +414,19 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") void invoke("overlay_toggle");
 });
 window.addEventListener("resize", () => void placeBrowser());
+// The address bar follows the page: on each page load, and every second for sites that change
+// pages without loading (like YouTube). Not while you're typing in it.
+const showUrl = (u: string | null) => {
+  if (!u || u.startsWith("https://close.jace-games-overlay.invalid")) return;
+  browserUrl = u;
+  const input = document.getElementById("ob-url") as HTMLInputElement | null;
+  if (input && document.activeElement !== input) input.value = u;
+};
+void listen<string>("ob-url", (e) => showUrl(e.payload));
+setInterval(async () => {
+  if (tab !== "browser" || editing || document.visibilityState !== "visible" || !document.getElementById("ob-url")) return;
+  showUrl(await invoke<string | null>("ob_url").catch(() => null));
+}, 1000);
 // Esc pressed inside a web page in the browser.
 void listen("overlay-esc", () => void invoke("overlay_toggle"));
 void listen("overlay-open", async () => {
