@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, esc, type Data } from "./api";
+import { chatHtml, closeChat, groupTitle, groups, openChat, openChatId, wireChat, type Group } from "./overlayChat";
 import {
   PINNABLE,
   clockText,
@@ -29,6 +30,7 @@ const TABS: [string, string][] = [
   ["home", "Home"],
   ["browser", "Browser"],
   ["friends", "Friends"],
+  ["groups", "Groups"],
   ["notes", "Notes"],
   ["timer", "Timer"],
   ["system", "System"],
@@ -53,7 +55,7 @@ let tab = "home";
 let editing = false;
 let browserUrl = "";
 let fr: Friend[] | null | undefined = undefined; // undefined: still loading; null: not connected
-let chatWith: Friend | null = null;
+let gr: Group[] | null | undefined = undefined; // undefined: still loading; null: not connected
 let st: Stats = {};
 let playing: { name: string; started: number } | null = null;
 let tick = 0;
@@ -97,13 +99,28 @@ function panel(): string {
       const online = fr.filter(isOnline).sort((a, b) => friendName(a).localeCompare(friendName(b)));
       const offline = fr.filter((f) => !isOnline(f)).sort((a, b) => friendName(a).localeCompare(friendName(b)));
       const person = (f: Friend, on: boolean) =>
-        `<button class="person ${on ? "" : "offline"} ${chatWith?.uuid === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}">${friendPic(f)}<span><b>${esc(friendName(f))}</b><small>${on ? (f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online") : lastSeen(f.last_seen)}</small></span></button>`;
+        `<button class="person ${on ? "" : "offline"} ${openChatId() === f.uuid ? "on" : ""}" data-chat="${esc(f.uuid)}">${friendPic(f)}<span><b>${esc(friendName(f))}</b><small>${on ? (f.activity?.type === "playing" && f.activity.details ? `Playing ${esc(f.activity.details)}` : "Online") : lastSeen(f.last_seen)}</small></span></button>`;
       return `<div class="ov-two"><section class="panel ov-friends"><h3>Online (${online.length})</h3>${
         online.length ? online.map((f) => person(f, true)).join("") : `<p class="muted small">No friends online right now.</p>`
       }${offline.length ? `<h3>Offline (${offline.length})</h3>${offline.map((f) => person(f, false)).join("")}` : ""}${
         !fr.length ? `<p class="muted small">No friends yet. Add some in the launcher's Friends tab.</p>` : ""
       }</section>
-        <section class="panel"><h3>${chatWith ? `Message ${esc(friendName(chatWith))}` : "Message a friend"}</h3>${chatWith ? `<form id="ov-msg" class="row tight"><input id="ov-msg-text" placeholder="Type a message" maxlength="2000" /><button class="btn primary">Send</button></form><p class="muted small">The whole chat is in the launcher's Friends tab.</p>` : `<p class="muted">Pick a friend.</p>`}</section></div>`;
+        ${chatHtml()}</div>`;
+    }
+    case "groups": {
+      if (gr === undefined) return `<section class="panel"><p class="muted">Loading your group chats…</p></section>`;
+      if (gr === null)
+        return `<section class="panel"><p class="muted">Connect Jace Social in the launcher's Friends tab to see your group chats here.</p></section>`;
+      return `<div class="ov-two"><section class="panel ov-friends"><h3>Group chats (${gr.length})</h3>${
+        gr.length
+          ? gr
+              .map(
+                (g) =>
+                  `<button class="person ${openChatId() === g.id ? "on" : ""}" data-group="${esc(g.id)}"><span class="av-wrap"><span class="av" style="width:32px;height:32px">${esc(groupTitle(g)[0]?.toUpperCase() ?? "#")}</span></span><span><b>${esc(groupTitle(g))}</b><small>${(g.members ?? []).length} people${g.unread ? ` · <b class="unread">${g.unread} new</b>` : ""}</small></span></button>`,
+              )
+              .join("")
+          : `<p class="muted small">No group chats yet. Start one in the launcher's Groups tab.</p>`
+      }</section>${chatHtml()}</div>`;
     }
     case "notes":
       return `<section class="panel"><h3>Notes</h3><textarea id="ov-notes" placeholder="Codes, tips, what to do next…">${esc(data?.settings.notes ?? "")}</textarea></section>`;
@@ -239,6 +256,8 @@ function wire() {
       b.addEventListener(
         "click",
         () => (
+          // A chat belongs to its tab (friends or groups).
+          b.dataset.ovTab !== tab && closeChat(),
           (tab = b.dataset.ovTab!),
           (editing = false),
           draw(),
@@ -286,36 +305,25 @@ function wire() {
       }, 500);
     }),
   );
-  // Friends: a quick message.
-  document
-    .querySelectorAll<HTMLElement>("[data-chat]")
-    .forEach((b) =>
-      b.addEventListener(
-        "click",
-        () => (
-          (chatWith = fr?.find((f) => f.uuid === b.dataset.chat) ?? null),
-          draw()
-        ),
-      ),
-    );
-  $("ov-msg")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const input = $("ov-msg-text") as HTMLInputElement;
-    const body = input.value.trim();
-    if (!body || !chatWith) return;
-    input.value = "";
-    try {
-      await invoke("social_call", {
-        method: "POST",
-        path: "/messages",
-        body: { to: chatWith.uuid, body },
-      });
-      input.placeholder = "Sent!";
-    } catch (err) {
-      input.value = body;
-      input.placeholder = String(err);
-    }
-  });
+  // Chats: a friend or a group (the whole conversation).
+  document.querySelectorAll<HTMLElement>("[data-chat]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const f = fr?.find((x) => x.uuid === b.dataset.chat);
+      if (!f) return;
+      openChat({ kind: "dm", id: f.uuid, title: friendName(f) }, [f]);
+      draw();
+    }),
+  );
+  document.querySelectorAll<HTMLElement>("[data-group]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const g = gr?.find((x) => x.id === b.dataset.group);
+      if (!g) return;
+      openChat({ kind: "group", id: g.id, title: groupTitle(g) }, g.members ?? []);
+      g.unread = 0;
+      draw();
+    }),
+  );
+  wireChat();
   // Notes (saved as you type).
   const notes = $("ov-notes") as HTMLTextAreaElement | null;
   let t = 0;
@@ -433,6 +441,7 @@ async function refresh() {
     api.nowPlaying().catch(() => null),
   ]);
   if (tab === "friends") fr = await friends();
+  if (tab === "groups") gr = await groups();
   if (tab === "system") st = await stats();
 }
 

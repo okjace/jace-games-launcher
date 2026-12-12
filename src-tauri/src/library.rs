@@ -118,6 +118,9 @@ pub struct Settings {
     /// The overlay's tabs that are turned on, in order.
     #[serde(default = "default_tabs")]
     pub overlay_tabs: Vec<String>,
+    /// Which overlay tabs this file knows about (2: Groups was added). Older lists get new tabs.
+    #[serde(default)]
+    pub overlay_tabs_version: u32,
     /// Things pinned to always show in game (the pin panel): clock, timer, notes, system, friends.
     #[serde(default)]
     pub overlay_pins: Vec<String>,
@@ -151,7 +154,7 @@ pub struct Settings {
     pub check_updates: bool,
 }
 fn default_tabs() -> Vec<String> {
-    ["home", "browser", "friends", "notes", "timer", "system"].iter().map(|s| s.to_string()).collect()
+    ["home", "browser", "friends", "groups", "notes", "timer", "system"].iter().map(|s| s.to_string()).collect()
 }
 fn default_home() -> String {
     "https://duckduckgo.com".into()
@@ -199,10 +202,20 @@ fn file(app: &AppHandle) -> PathBuf {
 }
 
 pub fn load(app: &AppHandle) -> Data {
-    fs::read_to_string(file(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| Data {
+    let mut data: Data = fs::read_to_string(file(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| Data {
         games: vec![],
         settings: serde_json::from_str("{}").unwrap(),
-    })
+    });
+    // Tab lists saved before Groups existed get it (after Friends).
+    let s = &mut data.settings;
+    if s.overlay_tabs_version < 2 {
+        if !s.overlay_tabs.iter().any(|t| t == "groups") {
+            let at = s.overlay_tabs.iter().position(|t| t == "friends").map(|i| i + 1).unwrap_or(s.overlay_tabs.len());
+            s.overlay_tabs.insert(at, "groups".into());
+        }
+        s.overlay_tabs_version = 2;
+    }
+    data
 }
 
 /// Saves by writing a new file and swapping it in, so a crash never leaves half a library.

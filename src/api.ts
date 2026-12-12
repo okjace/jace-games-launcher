@@ -40,6 +40,7 @@ export type Settings = {
   overlay_clock?: boolean;
   overlay_always?: boolean;
   overlay_tabs?: string[];
+  overlay_tabs_version?: number;
   overlay_pins?: string[];
   overlay_home?: string;
   overlay_adblock?: boolean;
