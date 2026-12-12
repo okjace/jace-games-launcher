@@ -145,37 +145,50 @@ function draw() {
   void placeBrowser();
 }
 
-/** The browser sits where #ob-area is (and hides on other tabs). */
+/**
+ * Where the browser goes: inside #ob-area, in whole pixels, a few pixels clear of the window's
+ * edges. On Linux the browser and this page share one container that grows to fit what it holds;
+ * a browser reaching past the edge (even by a rounding pixel) made the container grow, this page
+ * resize, the browser move again, and so on: the overlay flashed.
+ */
+function box(area: HTMLElement) {
+  const r = area.getBoundingClientRect();
+  const x = Math.floor(r.left);
+  const y = Math.floor(r.top);
+  const w = Math.max(50, Math.floor(Math.min(r.width, window.innerWidth - x - 8)));
+  const h = Math.max(50, Math.floor(Math.min(r.height, window.innerHeight - y - 8)));
+  return { x, y, w, h, key: `${x},${y},${w},${h}` };
+}
+let placed = ""; // the bounds last given to the browser ("" = hidden or not made yet)
+
+/** The browser sits where #ob-area is (and hides on other tabs). Only moves when it must. */
 async function placeBrowser() {
   const area = document.getElementById("ob-area");
-  if (!area || editing || tab !== "browser")
-    return void invoke("ob_show", { show: false }).catch(() => {});
-  const r = area.getBoundingClientRect();
+  if (!area || editing || tab !== "browser") {
+    if (placed) {
+      placed = "";
+      void invoke("ob_show", { show: false }).catch(() => {});
+    }
+    return;
+  }
+  const r = box(area);
+  if (r.key === placed) return;
   const url =
     browserUrl || data?.settings.overlay_home || "https://duckduckgo.com";
   await queue(async () => {
     try {
       const now = await invoke<string | null>("ob_url");
       if (now) {
-        await invoke("ob_bounds", {
-          x: r.left,
-          y: r.top,
-          w: r.width,
-          h: r.height,
-        });
-        await invoke("ob_show", { show: true });
+        await invoke("ob_bounds", { x: r.x, y: r.y, w: r.w, h: r.h });
+        if (!placed) await invoke("ob_show", { show: true });
+        placed = r.key;
         browserUrl = now;
         (
           document.getElementById("ob-url") as HTMLInputElement | null
         )?.setAttribute("value", now);
       } else {
-        browserUrl = await invoke<string>("ob_open", {
-          url,
-          x: r.left,
-          y: r.top,
-          w: r.width,
-          h: r.height,
-        });
+        browserUrl = await invoke<string>("ob_open", { url, x: r.x, y: r.y, w: r.w, h: r.h });
+        placed = r.key;
       }
     } catch (e) {
       area.innerHTML = `<p class="error">${esc(String(e))}</p>`;
@@ -189,17 +202,10 @@ async function browse(url: string) {
   draw();
   const area = document.getElementById("ob-area");
   if (!area) return;
-  const r = area.getBoundingClientRect();
+  const r = box(area);
   try {
-    browserUrl = await queue(() =>
-      invoke<string>("ob_open", {
-        url,
-        x: r.left,
-        y: r.top,
-        w: r.width,
-        h: r.height,
-      }),
-    );
+    browserUrl = await queue(() => invoke<string>("ob_open", { url, x: r.x, y: r.y, w: r.w, h: r.h }));
+    placed = r.key;
     const input = document.getElementById("ob-url") as HTMLInputElement | null;
     if (input) input.value = browserUrl;
   } catch (e) {
@@ -413,7 +419,12 @@ async function refresh() {
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") void invoke("overlay_toggle");
 });
-window.addEventListener("resize", () => void placeBrowser());
+// Window size changes (going fullscreen): place it again once things settle.
+let resizeTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => void placeBrowser(), 200);
+});
 // The address bar follows the page: on each page load, and every second for sites that change
 // pages without loading (like YouTube). Not while you're typing in it.
 const showUrl = (u: string | null) => {
@@ -430,6 +441,7 @@ setInterval(async () => {
 // Esc pressed inside a web page in the browser.
 void listen("overlay-esc", () => void invoke("overlay_toggle"));
 void listen("overlay-open", async () => {
+  placed = ""; // closing hid the browser; show it again when it's placed
   await refresh();
   editing = false;
   draw();
