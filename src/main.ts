@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { closeChat, friendsView, groupsView, primeSocial, sendPresence, setChatSounds, socialConnected, wireSocial } from "./social";
 import { applyLook, keyRecording, settingsHtml, wireSettings } from "./settings";
 import { gamesProfileView, wireGamesProfile } from "./profile";
+import { gamePage, wireGamePage, type CatalogGame, type PageCtx, type StoreVersion } from "./store";
 import { invoke } from "@tauri-apps/api/core";
 import { api, esc, hours, newGame, steamArt, type Data, type Found, type Game, type JaceUser, type SetupState, type OneClientStatus } from "./api";
 
@@ -181,7 +182,16 @@ function libraryView(): string {
     </details>`;
 }
 
-type CatalogGame = { id: string; name: string; description: string; rating: string; genre: string; image?: string | null; homepage: string; downloads: Partial<Record<"windows" | "macos" | "linux", string>>; github?: string; assets?: Partial<Record<"windows" | "macos" | "linux", string[]>> };
+/** The store game whose page is open (null: the store's list). */
+let storePage: string | null = null;
+const pageCtx = (g: CatalogGame): PageCtx => ({
+  os: osName as "windows" | "macos" | "linux",
+  downloadButton,
+  ratingLabel,
+  playtimeSeconds: data.games.find((x) => x.id === `store-${g.id}`)?.playtime ?? 0,
+  render,
+  toast,
+});
 let storeCache: { web: Game[]; catalog: CatalogGame[] } | null = null;
 let osName = "linux";
 async function loadStore() {
@@ -203,6 +213,8 @@ function storeView(): string {
     void loadStore().then(render);
     return `<p class="muted">Loading the store…</p>`;
   }
+  const page = storePage ? storeCache.catalog.find((g) => g.id === storePage) : null;
+  if (page) return gamePage(page, pageCtx(page));
   const have = new Set(data.games.map((g) => g.id));
   const shown = storeCache.catalog.filter((g) => allowed(g.rating));
   const hidden = storeCache.catalog.length - shown.length;
@@ -215,9 +227,9 @@ function storeView(): string {
     <h2>Download</h2>
     <div class="grid">${shown
       .map((g) => {
-        const dl = g.downloads[os];
-        return `<div class="card"><div class="art">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}<span>${esc(initials(g.name))}</span></div><b>${esc(g.name)}</b><small>${esc(g.genre)} · ${esc(ratingLabel(g.rating))}</small><small class="desc">${esc(g.description)}</small>
-          <div class="row tight">${downloadButton(g, dl)}<button class="btn small" data-open="${esc(g.homepage)}">Website</button></div></div>`;
+        void os;
+        return `<div class="card"><div class="art clickable" data-storegame="${esc(g.id)}">${g.image ? `<img src="${esc(g.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}<span>${esc(initials(g.name))}</span></div><b class="clickable" data-storegame="${esc(g.id)}">${esc(g.name)}</b><small>${esc(g.genre)} · ${esc(ratingLabel(g.rating))}${g.studio ? ` · ${esc(g.studio.name)}` : g.by ? ` · ${esc(g.by)}` : ""}</small><small class="desc">${esc(g.tagline || g.description)}</small>
+          <div class="row tight">${downloadButton(g)}<button class="btn small" data-storegame="${esc(g.id)}">Details</button></div></div>`;
       })
       .join("") || `<p class="muted">Nothing here right now.</p>`}</div>
     ${hidden ? `<p class="muted small">${hidden} game${hidden === 1 ? " is" : "s are"} hidden by the content filter (Settings).</p>` : ""}
@@ -226,18 +238,21 @@ function storeView(): string {
 
 /** Store downloads in progress, by game id. */
 const progress = new Map<string, { state: string; got: number; total: number; kind?: string; error?: string }>();
-function downloadButton(g: CatalogGame, dl?: string): string {
-  const p = progress.get(g.id);
+function downloadButton(g: CatalogGame, version?: StoreVersion): string {
   const os = osName as "windows" | "macos" | "linux";
-  const direct = dl || g.github;
-  if (!dl && !g.github) return `<span class="muted small">Not for this computer</span>`;
+  const v = version ?? g.latest ?? undefined;
+  const dl = v ? v.files[os]?.url : g.downloads[os];
+  const p = progress.get(g.id);
+  const direct = dl || (!v && g.github);
+  if (!direct) return `<span class="muted small">Not for this computer</span>`;
   if (p && ["resolving", "downloading", "unpacking"].includes(p.state)) {
     const pct = p.total ? Math.round((p.got / p.total) * 100) : 0;
     return `<span class="dl"><span class="dl-bar"><i style="width:${p.state === "downloading" && p.total ? pct : 100}%"></i></span><small>${p.state === "resolving" ? "Finding the file…" : p.state === "unpacking" ? "Unpacking…" : p.total ? `${pct}%` : `${(p.got / 1048576).toFixed(1)} MB`}</small></span>`;
   }
   if (p?.state === "done") return `<span class="muted small">${p.kind === "installed" ? "Downloaded ✓" : p.kind === "installer" ? "Installer opened" : "Saved ✓"}</span>`;
   void os;
-  return direct ? `<button class="btn small primary" data-download="${esc(g.id)}">${p?.state === "error" ? "Try again" : "Download (free)"}</button>` : "";
+  const old = version && g.latest && version.id !== g.latest.id;
+  return `<button class="btn small ${old ? "" : "primary"}" data-download="${esc(g.id)}" ${v ? `data-version="${esc(v.id)}"` : ""}>${p?.state === "error" ? "Try again" : old ? `Download ${esc(version.version)}` : "Download (free)"}</button>`;
 }
 const ratingLabel = (r: string) => ({ everyone: "Everyone", teen: "Teen", mature: "Mature", violent: "Violent" })[r] ?? "Not rated";
 
@@ -287,7 +302,7 @@ function settingsView(): string {
     <section class="panel"><h3>Jace Social</h3><p class="muted">${social ? "Connected: friends, groups and chat work in the launcher." : "Not connected. Connect it from the Friends tab."}</p>${social ? `<button class="btn" id="so-disconnect">Disconnect Jace Social</button>` : `<button class="btn" data-tab="friends">Go to Friends</button>`}</section>
     <section class="panel"><h3>Jace account</h3><p class="muted">Signed in as <b>${esc(me?.username ?? "")}</b>. You need a Jace account to use the launcher and its store.</p><button class="btn" id="sign-out">Sign out</button></section>
     <section class="panel"><h3>About</h3><p class="muted" id="about">Jace Games Launcher</p>
-      <div class="row"><button class="btn" data-open="https://github.com/${REPO}">Source on GitHub</button><button class="btn" data-open="${GAMES_SITE}">game.jace.company</button><button class="btn" data-open="${GAMES_SITE}/publish">Publish a game</button></div></section>`;
+      <div class="row"><button class="btn" data-open="https://github.com/${REPO}">Source on GitHub</button><button class="btn" data-open="${GAMES_SITE}">game.jace.company</button><button class="btn" data-open="https://gameworks.jace.company">Publish a game</button></div></section>`;
   return settingsHtml({ data, save, toast, render, extra, version: appVersion });
 }
 
@@ -418,15 +433,23 @@ function wire() {
       const g = storeCache?.catalog.find((x) => x.id === b.dataset.download);
       if (!g) return;
       const os = osName as "windows" | "macos" | "linux";
+      const file = b.dataset.version ? g.versions?.find((v) => v.id === b.dataset.version)?.files[os] : undefined;
       progress.set(g.id, { state: "resolving", got: 0, total: 0 });
       render();
-      void invoke("download_game", { spec: { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage } }).catch((e) => {
+      const spec = file
+        ? { id: g.id, name: g.name, url: file.url, github: null, assets: null, page: null, size: file.size, sha256: file.sha256 || null }
+        : { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage, size: null, sha256: null };
+      void invoke("download_game", { spec }).catch((e) => {
         progress.set(g.id, { state: "error", got: 0, total: 0, error: String(e) });
         toast(String(e), true);
         render();
       });
     }),
   );
+  // Store game pages.
+  root.querySelectorAll<HTMLElement>("[data-storegame]").forEach((b) => b.addEventListener("click", () => ((storePage = b.dataset.storegame!), render(), root.scrollTo?.(0, 0))));
+  const pg = tab === "store" && storePage ? storeCache?.catalog.find((x) => x.id === storePage) : null;
+  if (pg) wireGamePage(root, pg, { ...pageCtx(pg), back: () => ((storePage = null), render()) });
   $("sign-out")?.addEventListener("click", async () => {
     await api.signOut();
     me = null;
@@ -602,6 +625,7 @@ async function openLibrary() {
     const g = storeCache?.catalog.find((x) => x.id === p.id);
     if (p.state === "error") toast(`${g?.name ?? "Download"}: ${p.error}`, true);
     if (p.state === "page") toast(`${g?.name ?? "That game"} doesn't have a direct download, so its download page opened in your browser.`);
+    if (p.state === "done" && g?.published) void fetch(`${GAMES_SITE}/api/launcher/games/${g.id}/downloaded`, { method: "POST" }).catch(() => {});
     if (p.state === "done" && g) {
       if (p.kind === "installed" && p.run && data.settings.auto_add !== false) {
         data = await api.add([newGame({ id: `store-${g.id}`, name: g.name, kind: "app", target: p.run, source: "store", image: g.image ?? null, rating: g.rating })]);

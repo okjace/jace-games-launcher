@@ -154,6 +154,20 @@ pub fn stats() -> serde_json::Value {
     serde_json::json!({ "cpu": sys.global_cpu_usage().round(), "mem_used": gb(sys.used_memory()), "mem_total": gb(sys.total_memory()) })
 }
 
+/// This computer, for store reviews: system, processor and memory.
+pub fn specs() -> serde_json::Value {
+    let mut guard = SYS.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = sysinfo::System::new().ok();
+    }
+    let Some(sys) = guard.as_mut() else { return serde_json::json!({}) };
+    sys.refresh_cpu_all();
+    sys.refresh_memory();
+    let cpu = sys.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default();
+    let mem = (sys.total_memory() as f64 / 1_073_741_824.0).round();
+    serde_json::json!({ "os": sysinfo::System::long_os_version().unwrap_or_default(), "cpu": cpu, "memory": format!("{mem} GB") })
+}
+
 /// "Ctrl+Shift+O" → labwc's "C-S-o".
 fn labwc_key(key: &str) -> Option<String> {
     let mut mods = vec![];

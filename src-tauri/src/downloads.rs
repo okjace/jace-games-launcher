@@ -24,6 +24,9 @@ pub struct Spec {
     pub assets: Option<Vec<String>>,
     /// Where to send people when there's no file to download.
     pub page: Option<String>,
+    /// Uploaded files (Gameworks): the exact size, and the SHA-256 the publisher gave, checked after downloading.
+    pub size: Option<u64>,
+    pub sha256: Option<String>,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -140,7 +143,9 @@ fn download(url: &str, spec: &Spec, dir: &Path, progress: &dyn Fn(u64, u64)) -> 
     let file = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
     let mut out = fs::File::create(&part).map_err(|e| e.to_string())?;
-    let mut reader = res.body_mut().with_config().limit(8 * 1024 * 1024 * 1024).reader();
+    // Gameworks versions can be up to 250 GB.
+    let mut reader = res.body_mut().with_config().limit(250 * 1024 * 1024 * 1024).reader();
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     let mut buf = vec![0u8; 256 * 1024];
     let (mut got, mut last) = (0u64, Instant::now());
     loop {
@@ -149,6 +154,7 @@ fn download(url: &str, spec: &Spec, dir: &Path, progress: &dyn Fn(u64, u64)) -> 
             break;
         }
         out.write_all(&buf[..n]).map_err(|e| format!("Couldn't save it: {e}"))?;
+        sha2::Digest::update(&mut hasher, &buf[..n]);
         got += n as u64;
         if last.elapsed() > Duration::from_millis(250) {
             last = Instant::now();
@@ -157,6 +163,20 @@ fn download(url: &str, spec: &Spec, dir: &Path, progress: &dyn Fn(u64, u64)) -> 
     }
     out.flush().map_err(|e| e.to_string())?;
     drop(out);
+    // A broken or swapped file never gets opened.
+    let bad = |why: &str| {
+        let _ = fs::remove_file(&part);
+        Err(format!("The download {why}, so it was deleted. Try again."))
+    };
+    if spec.size.is_some_and(|s| s != got) {
+        return bad("didn't arrive whole");
+    }
+    if let Some(want) = spec.sha256.as_deref().filter(|h| h.len() == 64) {
+        let have: String = sha2::Digest::finalize(hasher).iter().map(|b| format!("{b:02x}")).collect();
+        if !have.eq_ignore_ascii_case(want) {
+            return bad("didn't match the file the developer uploaded");
+        }
+    }
     let _ = fs::remove_file(&file);
     fs::rename(&part, &file).map_err(|e| e.to_string())?;
     progress(got, got);

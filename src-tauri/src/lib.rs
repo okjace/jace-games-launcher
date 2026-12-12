@@ -254,6 +254,11 @@ fn ob_url(app: AppHandle) -> Option<String> {
     overlay::browser_url(&app)
 }
 #[tauri::command]
+fn pc_specs() -> serde_json::Value {
+    overlay::specs()
+}
+
+#[tauri::command]
 fn sys_stats() -> serde_json::Value {
     overlay::stats()
 }
@@ -583,6 +588,7 @@ pub fn run() {
             ob_go,
             ob_url,
             sys_stats,
+            pc_specs,
             pins_sync,
             desktop_name,
             setup_desktop_key,
