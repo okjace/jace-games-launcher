@@ -36,8 +36,11 @@ const DEFAULTS: Partial<Record<keyof Settings, unknown>> = {
   auto_steam: true,
 };
 let recording = false;
+/** While Settings is waiting for a new overlay key (so pressing it doesn't open the overlay). */
+export const keyRecording = () => recording;
 let overlayCmd = "";
 let defaultDir = "";
+let desktop: string | null = null;
 
 const check = (key: keyof Settings, label: string, hint = "") =>
   `<label class="check"><input type="checkbox" data-set="${key}" data-type="bool" /> <span>${esc(label)}${hint ? `<small class="muted block">${esc(hint)}</small>` : ""}</span></label>`;
@@ -47,6 +50,7 @@ const pick = (key: keyof Settings, label: string, options: [string, string][]) =
 export function settingsHtml(c: Ctx): string {
   if (!defaultDir) void invoke<string>("default_download_dir").then((d) => ((defaultDir = d), c.render()));
   if (!overlayCmd) void invoke<string>("overlay_command").then((d) => ((overlayCmd = d), c.render()));
+  if (desktop === null) void invoke<string>("desktop_name").then((d) => ((desktop = d), c.render())).catch(() => (desktop = ""));
   const s = c.data.settings;
   return `<h1>Settings</h1>
     <div class="settings">
@@ -82,7 +86,8 @@ export function settingsHtml(c: Ctx): string {
       <label>Overlay darkness <input type="range" min="50" max="95" step="5" data-set="overlay_opacity" data-type="num" /></label>
       ${check("overlay_clock", "Show the clock in the overlay")}
       <div class="row"><button class="btn small" id="st-ov-test">Open the overlay now</button></div>
-      <p class="muted small">If the key does nothing in a game (some Linux desktops, like Wayland ones, don't let apps catch keys), add a keyboard shortcut in your system's settings that runs this command:</p>
+      ${desktop?.includes("labwc") ? `<p class="muted small">Your desktop (labwc) only lets the launcher catch the key while the launcher itself is in front. To make it work in every app and game, add it to labwc's shortcuts (your settings are backed up first):</p><div class="row"><button class="btn primary small" id="st-ov-desk">Set it up for me</button></div>` : ""}
+      <p class="muted small">If the key does nothing in other apps or games (some Linux desktops, like Wayland ones, don't let apps catch keys), add a keyboard shortcut in your system's settings that runs this command:</p>
       <div class="row tight"><input id="st-ov-cmd" value="${esc(overlayCmd)}" readonly /><button class="btn small" id="st-ov-copy">Copy</button></div>
     </section>
 
@@ -237,6 +242,14 @@ export function wireSettings(c: Ctx) {
     c.render();
   });
   document.getElementById("st-ov-test")?.addEventListener("click", () => void invoke("overlay_toggle"));
+  document.getElementById("st-ov-desk")?.addEventListener("click", async () => {
+    try {
+      await invoke("setup_desktop_key");
+      c.toast(`Done. ${c.data.settings.overlay_key} now opens the overlay in every app. (If you change the key, press this again.)`);
+    } catch (e) {
+      c.toast(String(e));
+    }
+  });
   document.getElementById("st-ov-copy")?.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(overlayCmd);

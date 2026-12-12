@@ -1,6 +1,6 @@
 [package]
 name = "jace-games-launcher"
-version = "0.2.2"
+version = "0.3.0"
 description = "Jace Games Launcher"
 authors = ["Jace"]
 license = "MIT"
@@ -14,7 +14,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+# "unstable": a web view inside a window (the overlay's built-in browser).
+tauri = { version = "2", features = ["tray-icon", "unstable", "macos-private-api"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"

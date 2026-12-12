@@ -8,6 +8,6 @@ export default defineConfig({
   build: {
     target: "es2021",
     outDir: "dist",
-    rollupOptions: { input: { main: resolve(__dirname, "index.html"), overlay: resolve(__dirname, "overlay.html") } },
+    rollupOptions: { input: { main: resolve(__dirname, "index.html"), overlay: resolve(__dirname, "overlay.html"), pins: resolve(__dirname, "pins.html") } },
   },
 });

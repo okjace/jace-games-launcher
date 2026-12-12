@@ -115,6 +115,15 @@ pub struct Settings {
     pub overlay_opacity: u32,
     #[serde(default = "yes")]
     pub overlay_clock: bool,
+    /// The overlay's tabs that are turned on, in order.
+    #[serde(default = "default_tabs")]
+    pub overlay_tabs: Vec<String>,
+    /// Things pinned to always show in game (the pin panel): clock, timer, notes, system, friends.
+    #[serde(default)]
+    pub overlay_pins: Vec<String>,
+    /// The browser's start page.
+    #[serde(default = "default_home")]
+    pub overlay_home: String,
     /// The overlay key works whenever the launcher is running, not just during a game.
     #[serde(default = "yes")]
     pub overlay_always: bool,
@@ -138,6 +147,12 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub check_updates: bool,
 }
+fn default_tabs() -> Vec<String> {
+    ["home", "browser", "friends", "notes", "timer", "system"].iter().map(|s| s.to_string()).collect()
+}
+fn default_home() -> String {
+    "https://duckduckgo.com".into()
+}
 fn default_tab() -> String {
     "library".into()
 }
@@ -154,7 +169,7 @@ fn default_zoom() -> u32 {
     100
 }
 fn default_opacity() -> u32 {
-    82
+    55
 }
 fn default_filter() -> String {
     "mature".into()

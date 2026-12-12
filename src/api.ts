@@ -39,6 +39,9 @@ export type Settings = {
   overlay_opacity?: number;
   overlay_clock?: boolean;
   overlay_always?: boolean;
+  overlay_tabs?: string[];
+  overlay_pins?: string[];
+  overlay_home?: string;
   share_activity?: boolean;
   chat_sounds?: boolean;
   download_dir?: string;

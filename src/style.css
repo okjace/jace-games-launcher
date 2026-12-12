@@ -192,3 +192,31 @@ input[type="range"] { accent-color: var(--accent); padding: 0; border: 0; }
 .update { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 480px; z-index: 8; }
 .dl-bar.inline { display: inline-block; width: 120px; vertical-align: middle; }
 .warn { color: #fbbf24; }
+
+/* overlay (see-through: the game shows behind it) */
+.overlay-body { background: rgba(8, 10, 14, 0.55); }
+.ov-wrap { padding: 22px 30px; height: 100vh; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; }
+.ov-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ov-tabs { display: flex; gap: 4px; background: rgba(28, 31, 38, 0.85); border-radius: 999px; padding: 4px; }
+.ov-tabs button { background: none; border: 0; padding: 7px 14px; border-radius: 999px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.ov-tabs button.on, .ov-tabs button:hover { background: var(--panel2); color: var(--text); }
+.ov-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.ov-body .panel { background: rgba(28, 31, 38, 0.9); margin: 0; max-width: 900px; }
+.ov-two { display: grid; grid-template-columns: 320px 1fr; gap: 12px; max-width: 1100px; }
+.ov-big { font-size: 56px; font-weight: 800; margin: 10px 0; font-variant-numeric: tabular-nums; }
+.ov-big.small-big { font-size: 30px; margin: 6px 0; }
+.ov-timer { max-width: 520px; }
+.ob-bar { display: flex; gap: 6px; align-items: center; max-width: 100%; }
+.ob-bar form { flex: 1; }
+.ob-bar input { width: 100%; }
+.ob-area { flex: 1; min-height: 200px; border-radius: 12px; border: 1px solid var(--line); background: rgba(17, 19, 23, 0.9); display: grid; place-items: center; }
+
+/* the pin panel (always on top in a corner; clicks go through) */
+.pins-body { background: transparent !important; overflow: hidden; }
+#pins { display: flex; flex-direction: column; gap: 8px; padding: 6px; align-items: flex-end; }
+.pin { background: rgba(17, 19, 23, 0.78); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 8px 12px; min-width: 150px; max-width: 300px; color: var(--text); text-align: right; }
+.pin small { display: block; color: var(--muted); font-size: 11px; }
+.pin b.big { font-size: 22px; font-variant-numeric: tabular-nums; }
+.pin p { margin: 2px 0; font-size: 12px; white-space: pre-wrap; }
+/* The overlay and pin panel are see-through windows: nothing solid behind them. */
+html:has(> body.overlay-body), html:has(> body.pins-body) { background: transparent; }

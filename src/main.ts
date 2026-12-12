@@ -3,7 +3,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { closeChat, friendsView, groupsView, primeSocial, sendPresence, setChatSounds, socialConnected, wireSocial } from "./social";
-import { applyLook, settingsHtml, wireSettings } from "./settings";
+import { applyLook, keyRecording, settingsHtml, wireSettings } from "./settings";
 import { gamesProfileView, wireGamesProfile } from "./profile";
 import { invoke } from "@tauri-apps/api/core";
 import { api, esc, hours, newGame, steamArt, type Data, type Found, type Game, type JaceUser, type SetupState, type OneClientStatus } from "./api";
@@ -646,3 +646,24 @@ async function openLibrary() {
 }
 
 void start();
+
+// The overlay key inside the launcher's own window (some desktops don't pass global keys to the
+// app that's in front).
+window.addEventListener("keydown", (e) => {
+  const want = data.settings.overlay_key;
+  if (!want || data.settings.overlay_on === false || e.repeat) return;
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push("Ctrl");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
+  if (e.metaKey) parts.push("Super");
+  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  if (["Control", "Alt", "Shift", "Meta"].includes(k)) return;
+  parts.push(k);
+  const norm = (x: string) => x.toLowerCase().replace("commandorcontrol", "ctrl").replace("control", "ctrl").replace(/meta|cmd/, "super");
+  if (norm(parts.join("+")) !== norm(want)) return;
+  if (keyRecording()) return;
+  e.preventDefault();
+  void invoke("overlay_toggle");
+});
+

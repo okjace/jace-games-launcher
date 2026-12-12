@@ -10,6 +10,7 @@ mod system;
 mod updater;
 mod launch;
 mod library;
+mod overlay;
 mod oneclient;
 mod setup;
 mod social;
@@ -58,9 +59,12 @@ fn show_main(app: &AppHandle) {
 fn toggle_overlay(app: &AppHandle) {
     let Some(o) = app.get_webview_window("overlay") else { return };
     if o.is_visible().unwrap_or(false) {
+        overlay::browser_show(app, false);
         let _ = o.hide();
+        sync_pins(app);
         return;
     }
+    overlay::pins_show(app, false);
     let monitor = main_window(app).and_then(|w| w.current_monitor().ok().flatten()).or_else(|| o.primary_monitor().ok().flatten());
     if cfg!(target_os = "linux") {
         // Wayland ignores where a window asks to go, so cover the screen with fullscreen.
@@ -198,6 +202,52 @@ fn update_install(app: AppHandle) {
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) {
     let _ = app.notification().builder().title(title).body(body).show();
+}
+
+#[tauri::command]
+fn ob_open(app: AppHandle, url: String, x: f64, y: f64, w: f64, h: f64) -> Result<String, String> {
+    overlay::browser_open(&app, &url, x, y, w, h)
+}
+#[tauri::command]
+fn ob_bounds(app: AppHandle, x: f64, y: f64, w: f64, h: f64) {
+    overlay::browser_bounds(&app, x, y, w, h);
+}
+#[tauri::command]
+fn ob_show(app: AppHandle, show: bool) {
+    overlay::browser_show(&app, show);
+}
+#[tauri::command]
+fn ob_go(app: AppHandle, action: String) -> Option<String> {
+    overlay::browser_go(&app, &action)
+}
+#[tauri::command]
+fn ob_url(app: AppHandle) -> Option<String> {
+    overlay::browser_url(&app)
+}
+#[tauri::command]
+fn sys_stats() -> serde_json::Value {
+    overlay::stats()
+}
+/// Shows the pin panel when something is pinned and the overlay is closed.
+#[tauri::command]
+fn pins_sync(app: AppHandle) {
+    sync_pins(&app);
+}
+fn sync_pins(app: &AppHandle) {
+    let s = library::load(app).settings;
+    let overlay_open = app.get_webview_window("overlay").and_then(|o| o.is_visible().ok()).unwrap_or(false);
+    overlay::pins_show(app, !s.overlay_pins.is_empty() && !overlay_open);
+    let _ = app.emit("pins-changed", ());
+}
+#[tauri::command]
+fn desktop_name() -> String {
+    overlay::desktop()
+}
+/// Adds the overlay key to labwc's own shortcuts.
+#[tauri::command]
+fn setup_desktop_key(app: AppHandle) -> Result<(), String> {
+    let key = library::load(&app).settings.overlay_key;
+    overlay::setup_labwc(&key, &instance::overlay_command())
 }
 
 /// The command that opens the overlay, for a keyboard shortcut in the system's settings.
@@ -427,6 +477,7 @@ pub fn run() {
             }
             let _ = tray.build(app);
             sync_overlay_key(app.handle());
+            sync_pins(app.handle());
             // Started with the computer (--minimized), or set to start hidden: stay in the tray.
             let s = library::load(app.handle()).settings;
             if std::env::args().any(|a| a == "--minimized") || s.start_minimized {
@@ -443,6 +494,9 @@ pub fn run() {
                 if window.label() == "overlay" || to_tray {
                     api.prevent_close();
                     let _ = window.hide();
+                    if window.label() == "overlay" {
+                        sync_pins(window.app_handle());
+                    }
                 }
             }
         })
@@ -470,6 +524,15 @@ pub fn run() {
             notify,
             overlay_command,
             overlay_sync,
+            ob_open,
+            ob_bounds,
+            ob_show,
+            ob_go,
+            ob_url,
+            sys_stats,
+            pins_sync,
+            desktop_name,
+            setup_desktop_key,
             check_shortcut,
             open_data_folder,
             play,
