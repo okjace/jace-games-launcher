@@ -36,7 +36,7 @@ fn alive(pid: u32) -> bool {
     if cfg!(windows) {
         std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string())).unwrap_or(false)
     } else {
-        std::process::Command::new("kill").args(["-0", &pid.to_string()]).status().map(|s| s.success()).unwrap_or(false)
+        std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
     }
 }
 
@@ -44,7 +44,7 @@ fn stop(pid: u32) {
     let _ = if cfg!(windows) {
         std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status()
     } else {
-        std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status()
+        std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).stderr(std::process::Stdio::null()).status()
     };
 }
 
