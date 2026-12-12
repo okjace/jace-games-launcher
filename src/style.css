@@ -291,3 +291,6 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .dl-full { display: flex; flex-direction: column; gap: 4px; min-width: 200px; width: 100%; }
 .dl-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .dl-full .dl-bar { width: 100%; }
+.lib-store { display: flex; flex-direction: column; gap: 8px; }
+.lib-store p { margin: 0; }
+.lib-shot { height: 90px; width: 160px; object-fit: cover; border-radius: 10px; cursor: pointer; flex: none; }

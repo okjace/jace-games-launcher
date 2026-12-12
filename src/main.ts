@@ -168,10 +168,12 @@ function libraryView(): string {
       <div class="row">
         <button class="btn primary big" id="play">▶ Play</button>
         <button class="btn" id="fav">${g.favorite ? "★ Favorite" : "☆ Favorite"}</button>
+        ${g.source === "store" ? `<button class="btn" id="g-store">Store page</button>` : ""}
         <button class="btn" id="back">All games</button>
       </div>
       <p class="muted small">${g.kind === "app" && data.settings.show_playtime !== false ? esc(hours(g.playtime)) : ""}${g.last_played ? `${g.kind === "app" ? " · " : ""}last played ${new Date(g.last_played * 1000).toLocaleDateString()}` : ""}</p>
     </div></div>
+    ${storeInfo(g)}
     <details class="panel"><summary>Game settings</summary>
       <label>Name <input id="g-name" value="${esc(g.name)}" /></label>
       ${g.kind === "app" ? `<label>Program <input id="g-target" value="${esc(g.target)}" /></label><label>Launch options <input id="g-args" value="${esc(g.args.join(" "))}" placeholder="like -fullscreen" /></label>` : ""}
@@ -268,6 +270,11 @@ function downloadInner(g: CatalogGame, version?: StoreVersion): string {
     return `<span class="dl dl-full"><span class="dl-top"><b>${status}</b><small>${details}</small></span><span class="dl-bar"><i style="width:${p.state === "downloading" || paused ? pct : 100}%"></i></span>${sub ? `<small class="muted">${sub}</small>` : ""}<span class="row tight">${buttons}</span></span>`;
   }
   if (p?.state === "cancelled") progress.delete(g.id);
+  const owned = data.games.find((x) => x.id === `store-${g.id}`);
+  const isOld = version && g.latest && version.id !== g.latest.id;
+  if (owned && !isOld && (!p || p.state === "done" || p.state === "cancelled")) {
+    return `<span class="row tight"><button class="btn small primary" data-storeplay="${esc(owned.id)}">▶ Play</button><small class="muted">In your library${owned.playtime ? ` · ${esc(hours(owned.playtime))}` : ""}</small></span>`;
+  }
   if (p?.state === "done") return `<span class="muted small">${p.kind === "installed" ? "Downloaded ✓" : p.kind === "installer" ? "Installer opened" : "Saved ✓"}</span>`;
   void os;
   const old = version && g.latest && version.id !== g.latest.id;
@@ -283,6 +290,23 @@ function paintDownload(id: string) {
     const v = el.dataset.dlver ? g.versions?.find((x) => x.id === el.dataset.dlver) : undefined;
     el.innerHTML = downloadInner(g, v);
   });
+}
+
+/** A store game in the library: its tagline, screenshots and latest version, from the store. */
+function storeInfo(g: Game): string {
+  if (g.source !== "store") return "";
+  if (!storeCache) {
+    void loadStore().then(render);
+    return "";
+  }
+  const s = storeCache.catalog.find((x) => `store-${x.id}` === g.id);
+  if (!s) return "";
+  const shots = (s.screenshots ?? []).slice(0, 4);
+  return `<section class="panel lib-store">
+    <p>${esc(s.tagline || s.description)}</p>
+    ${shots.length ? `<div class="gp-shots">${shots.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" class="lib-shot" data-storegame="${esc(s.id)}" />`).join("")}</div>` : ""}
+    <small class="muted">${esc(s.genre)} · ${esc(ratingLabel(s.rating))}${s.latest ? ` · newest version ${esc(s.latest.version)}` : ""}${s.studio ? ` · by ${esc(s.studio.name)}` : s.by ? ` · by ${esc(s.by)}` : ""}</small>
+  </section>`;
 }
 
 let foundCache: Found[] | null = null;
@@ -408,6 +432,12 @@ function wire() {
     toast("Saved.");
     render();
   });
+  $("g-store")?.addEventListener("click", () => {
+    if (!g) return;
+    tab = "store";
+    storePage = g.id.replace(/^store-/, "");
+    render();
+  });
   $("g-pic-file")?.addEventListener("click", async () => {
     if (!g) return;
     const file = await pickFile({ title: "Choose a picture", filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] }).catch(() => null);
@@ -490,7 +520,7 @@ function wire() {
   if (tab === "settings") wireSettings({ data, save, toast, render, extra: "", version: appVersion });
   if (tab === "profile") wireGamesProfile(render);
   // Store game pages.
-  root.querySelectorAll<HTMLElement>("[data-storegame]").forEach((b) => b.addEventListener("click", () => ((storePage = b.dataset.storegame!), render(), root.scrollTo?.(0, 0))));
+  root.querySelectorAll<HTMLElement>("[data-storegame]").forEach((b) => b.addEventListener("click", () => ((tab = "store"), (storePage = b.dataset.storegame!), render(), root.scrollTo?.(0, 0))));
   const pg = tab === "store" && storePage ? storeCache?.catalog.find((x) => x.id === storePage) : null;
   if (pg) wireGamePage(root, pg, { ...pageCtx(pg), back: () => ((storePage = null), render()) });
   $("sign-out")?.addEventListener("click", async () => {
@@ -683,8 +713,13 @@ async function openLibrary() {
   });
   // Store downloads: start, pause, resume, cancel (one listener, since download areas redraw on their own).
   document.addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-download],[data-dlpause],[data-dlresume],[data-dlcancel]");
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-download],[data-dlpause],[data-dlresume],[data-dlcancel],[data-storeplay]");
     if (!b) return;
+    if (b.dataset.storeplay) {
+      const owned = data.games.find((x) => x.id === b.dataset.storeplay);
+      if (owned) void play(owned);
+      return;
+    }
     if (b.dataset.dlpause) return void invoke("download_control", { id: b.dataset.dlpause, action: "pause" });
     if (b.dataset.dlcancel) {
       void invoke("download_control", { id: b.dataset.dlcancel, action: "cancel" });
