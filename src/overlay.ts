@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, esc, type Data } from "./api";
+import { achievementsFor, achievementsHtml, storeIdOf } from "./achievements";
 import { chatHtml, closeChat, groupTitle, groups, openChat, openChatId, wireChat, type Group } from "./overlayChat";
 import {
   PINNABLE,
@@ -28,6 +29,7 @@ const win = getCurrentWindow();
 
 const TABS: [string, string][] = [
   ["home", "Home"],
+  ["achievements", "Achievements"],
   ["browser", "Browser"],
   ["friends", "Friends"],
   ["groups", "Groups"],
@@ -57,7 +59,7 @@ let browserUrl = "";
 let fr: Friend[] | null | undefined = undefined; // undefined: still loading; null: not connected
 let gr: Group[] | null | undefined = undefined; // undefined: still loading; null: not connected
 let st: Stats = {};
-let playing: { name: string; started: number } | null = null;
+let playing: { id?: string; name: string; started: number } | null = null;
 let tick = 0;
 /** One browser request at a time (opening it takes a moment; a second one used to break it). */
 let busy: Promise<unknown> = Promise.resolve();
@@ -80,6 +82,12 @@ async function save() {
 
 function panel(): string {
   switch (tab) {
+    case "achievements": {
+      const id = storeIdOf(playing?.id);
+      if (!playing) return `<section class="panel"><h3>Achievements</h3><p class="muted">Start a game from the launcher to see its achievements.</p></section>`;
+      if (!id) return `<section class="panel"><h3>Achievements</h3><p class="muted">${esc(playing.name)} has no Jace Games achievements (only games from the store can have them).</p></section>`;
+      return `<section class="panel"><h3>${esc(playing.name)} <button class="btn small" id="ov-ach-refresh">Refresh</button></h3>${achievementsHtml(achievementsFor(id, draw))}</section>`;
+    }
     case "home": {
       const mins = playing
         ? clockText(Date.now() - playing.started * 1000)
@@ -324,6 +332,10 @@ function wire() {
     }),
   );
   wireChat();
+  $("ov-ach-refresh")?.addEventListener("click", () => {
+    const id = storeIdOf(playing?.id);
+    if (id) achievementsFor(id, draw, true);
+  });
   // Close the running game (asks once more first, so it isn't closed by accident).
   const closeBtn = $("ov-close-game");
   closeBtn?.addEventListener("click", async () => {

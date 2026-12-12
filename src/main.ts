@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
+import { achievementsFor, achievementsHtml, storeIdOf } from "./achievements";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { closeChat, friendsView, groupsView, primeSocial, sendPresence, setChatSounds, socialConnected, wireSocial } from "./social";
 import { applyLook, keyRecording, settingsHtml, wireSettings } from "./settings";
@@ -173,7 +174,8 @@ function libraryView(): string {
       </div>
       <p class="muted small">${g.kind === "app" && data.settings.show_playtime !== false ? esc(hours(g.playtime)) : ""}${g.last_played ? `${g.kind === "app" ? " · " : ""}last played ${new Date(g.last_played * 1000).toLocaleDateString()}` : ""}</p>
     </div></div>
-    ${storeInfo(g)}
+    ${storeIdOf(g.id) ? `<nav class="game-tabs"><button data-gtab="overview" class="${gameTab === "overview" ? "on" : ""}">Overview</button><button data-gtab="achievements" class="${gameTab === "achievements" ? "on" : ""}">Achievements</button></nav>` : ""}
+    ${storeIdOf(g.id) && gameTab === "achievements" ? `<section class="panel">${achievementsHtml(achievementsFor(storeIdOf(g.id)!, render))}</section>` : storeInfo(g)}
     <details class="panel"><summary>Game settings</summary>
       <label>Name <input id="g-name" value="${esc(g.name)}" /></label>
       ${g.kind === "app" ? `<label>Program <input id="g-target" value="${esc(g.target)}" /></label><label>Launch options <input id="g-args" value="${esc(g.args.join(" "))}" placeholder="like -fullscreen" /></label>` : ""}
@@ -316,7 +318,7 @@ function paintDownload(id: string) {
   });
 }
 
-const achCache = new Map<string, { name: string; description: string; unlocked_at: string | null; percent: number; hidden: boolean }[] | null>();
+let gameTab: "overview" | "achievements" = "overview";
 /** A store game in the library: its tagline, screenshots and latest version, from the store. */
 function storeInfo(g: Game): string {
   if (g.source !== "store") return "";
@@ -327,20 +329,9 @@ function storeInfo(g: Game): string {
   const s = storeCache.catalog.find((x) => `store-${x.id}` === g.id);
   if (!s) return "";
   const shots = (s.screenshots ?? []).slice(0, 4);
-  const ach = achCache.get(s.id);
-  if (ach === undefined && /^[0-9a-f-]{36}$/.test(s.id)) {
-    achCache.set(s.id, null);
-    void invoke<{ achievements: { name: string; description: string; unlocked_at: string | null; percent: number; hidden: boolean }[] }>("games_call", { method: "GET", path: `/play/games/${s.id}/achievements`, body: null })
-      .then((r) => (achCache.set(s.id, r.achievements), render()))
-      .catch(() => achCache.set(s.id, []));
-  }
-  const achHtml = ach && ach.length
-    ? `<h3>Achievements <span class="muted small">${ach.filter((a) => a.unlocked_at).length} of ${ach.length}</span></h3><div class="ach-list">${ach.map((a) => `<div class="ach ${a.unlocked_at ? "got" : ""}"><span>${a.unlocked_at ? "🏆" : a.hidden ? "❔" : "🔒"}</span><span><b>${esc(a.name)}</b><small>${esc(a.description)}</small></span><small class="muted">${a.percent}%</small></div>`).join("")}</div>`
-    : "";
   return `<section class="panel lib-store">
     <p>${esc(s.tagline || s.description)}</p>
     ${shots.length ? `<div class="gp-shots">${shots.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" class="lib-shot" data-storegame="${esc(s.id)}" />`).join("")}</div>` : ""}
-    ${achHtml}
     <small class="muted">${esc(s.genre)} · ${esc(ratingLabel(s.rating))}${s.latest ? ` · newest version ${esc(s.latest.version)}` : ""}${s.studio ? ` · by ${esc(s.studio.name)}` : s.by ? ` · by ${esc(s.by)}` : ""}</small>
   </section>`;
 }
@@ -469,6 +460,7 @@ function wire() {
     toast("Saved.");
     render();
   });
+  root.querySelectorAll<HTMLElement>("[data-gtab]").forEach((b) => b.addEventListener("click", () => ((gameTab = b.dataset.gtab as typeof gameTab), render())));
   $("g-store")?.addEventListener("click", () => {
     if (!g) return;
     tab = "store";

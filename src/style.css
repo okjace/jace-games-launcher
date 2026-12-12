@@ -301,3 +301,8 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .ach > span:first-child { font-size: 20px; }
 .ach b, .ach small { display: block; }
 .ach > span:nth-child(2) { flex: 1; min-width: 0; }
+.game-tabs { display: flex; gap: 4px; margin: 8px 0; }
+.game-tabs button { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; font-weight: 600; }
+.game-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ach-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.ach-head .dl-bar { flex: 1; max-width: 260px; }
