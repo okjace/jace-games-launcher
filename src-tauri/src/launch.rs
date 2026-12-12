@@ -2,7 +2,68 @@
 
 use crate::library::{Game, Kind};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::Instant;
+
+/// What's running now, so the overlay can close it: the program's process, or the game's folder.
+static RUNNING: Mutex<(Option<u32>, Option<String>)> = Mutex::new((None, None));
+
+/// Closes the running game (asks nicely first, then forces it after 4 seconds), with anything it started.
+pub fn close_running() -> Result<(), String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
+    let (pid, folder) = RUNNING.lock().map(|r| r.clone()).unwrap_or_default();
+    if pid.is_none() && folder.is_none() {
+        return Err("The launcher can't close this game. Close it from the game itself.".into());
+    }
+    let mut sys = System::new().map_err(|_| "Couldn't look at running programs.".to_string())?;
+    let pick = |sys: &mut System| -> Vec<sysinfo::Pid> {
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet));
+        let mut ids: Vec<sysinfo::Pid> = vec![];
+        if let Some(p) = pid {
+            ids.push(sysinfo::Pid::from_u32(p));
+        }
+        if let Some(f) = &folder {
+            for (id, p) in sys.processes() {
+                if p.exe().map(|e| e.to_string_lossy().starts_with(f.as_str())).unwrap_or(false) || p.cmd().iter().any(|a| a.to_string_lossy().contains(f.as_str())) {
+                    ids.push(*id);
+                }
+            }
+        }
+        // And everything those started.
+        loop {
+            let more: Vec<_> = sys.processes().iter().filter(|(id, p)| !ids.contains(id) && p.parent().is_some_and(|pp| ids.contains(&pp))).map(|(id, _)| *id).collect();
+            if more.is_empty() {
+                break ids;
+            }
+            ids.extend(more);
+        }
+    };
+    let ids = pick(&mut sys);
+    for id in &ids {
+        if let Some(p) = sys.process(*id) {
+            if p.kill_with(Signal::Term).is_none() {
+                p.kill();
+            }
+        }
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        if let Ok(mut sys) = System::new() {
+            sys.refresh_processes(ProcessesToUpdate::All, true);
+            for id in ids {
+                if let Some(p) = sys.process(id) {
+                    p.kill();
+                }
+            }
+        }
+    });
+    Ok(())
+}
+fn set_running(pid: Option<u32>, folder: Option<String>) {
+    if let Ok(mut r) = RUNNING.lock() {
+        *r = (pid, folder);
+    }
+}
 
 /// How a program starts on this system (an .app on macOS, a .desktop file on Linux, anything else directly).
 fn command_for(game: &Game) -> Command {
@@ -43,8 +104,10 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
         Kind::App => {
             let mut child = command_for(game).spawn().map_err(|e| format!("Couldn't start {}: {e}", game.name))?;
             let started = Instant::now();
+            set_running(Some(child.id()), game.cwd.clone().filter(|c| c.len() > 3 && std::path::Path::new(c).is_dir()));
             std::thread::spawn(move || {
                 let _ = child.wait();
+                set_running(None, None);
                 done(started.elapsed().as_secs());
             });
             Ok(true)
@@ -54,7 +117,11 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
             // Follow it if we can spot it running from its folder (for the overlay key and playtime).
             match game.cwd.clone().filter(|c| std::path::Path::new(c).is_dir()) {
                 Some(folder) => {
-                    std::thread::spawn(move || follow_folder(&folder, done));
+                    set_running(None, Some(std::fs::canonicalize(&folder).map(|p| p.to_string_lossy().to_string()).unwrap_or(folder.clone())));
+                    std::thread::spawn(move || follow_folder(&folder, move |s| {
+                        set_running(None, None);
+                        done(s)
+                    }));
                     Ok(true)
                 }
                 None => Ok(false),

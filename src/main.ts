@@ -237,24 +237,52 @@ function storeView(): string {
 }
 
 /** Store downloads in progress, by game id. */
-const progress = new Map<string, { state: string; got: number; total: number; kind?: string; error?: string }>();
+const progress = new Map<string, { state: string; got: number; total: number; kind?: string; error?: string; speed?: number; file?: string; version?: string; spec?: unknown; started?: number }>();
+const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
+const left = (secs: number) => (secs < 60 ? `${Math.max(1, Math.round(secs))} s` : secs < 3600 ? `${Math.round(secs / 60)} min` : `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min`);
+/** The download area for a game (redrawn on its own while downloading, so the page doesn't jump). */
 function downloadButton(g: CatalogGame, version?: StoreVersion): string {
+  return `<span class="dl-slot" data-dlslot="${esc(g.id)}" data-dlver="${esc(version?.id ?? "")}">${downloadInner(g, version)}</span>`;
+}
+function downloadInner(g: CatalogGame, version?: StoreVersion): string {
   const os = osName as "windows" | "macos" | "linux";
   const v = version ?? g.latest ?? undefined;
   const dl = v ? v.files[os]?.url : g.downloads[os];
   const p = progress.get(g.id);
   const direct = dl || (!v && g.github);
   if (!direct) return `<span class="muted small">Not for this computer</span>`;
-  if (p && ["resolving", "downloading", "unpacking"].includes(p.state)) {
-    const pct = p.total ? Math.round((p.got / p.total) * 100) : 0;
-    return `<span class="dl"><span class="dl-bar"><i style="width:${p.state === "downloading" && p.total ? pct : 100}%"></i></span><small>${p.state === "resolving" ? "Finding the file…" : p.state === "unpacking" ? "Unpacking…" : p.total ? `${pct}%` : `${(p.got / 1048576).toFixed(1)} MB`}</small></span>`;
+  const id = esc(g.id);
+  if (p && ["resolving", "downloading", "unpacking", "paused"].includes(p.state)) {
+    const pct = p.total ? Math.min(100, (p.got / p.total) * 100) : 0;
+    const paused = p.state === "paused";
+    const status =
+      p.state === "resolving" ? "Finding the file…" : p.state === "unpacking" ? "Unpacking…" : paused ? "Paused" : p.total ? `${pct.toFixed(1)}%` : "Downloading";
+    const details = [
+      p.total ? `${mb(p.got)} of ${mb(p.total)}` : p.got ? mb(p.got) : "",
+      !paused && p.speed ? `${mb(p.speed)}/s` : "",
+      !paused && p.speed && p.total > p.got ? `${left((p.total - p.got) / p.speed)} left` : "",
+    ].filter(Boolean).join(" · ");
+    const sub = [p.version ? `Version ${esc(p.version)}` : "", p.file ? esc(p.file) : ""].filter(Boolean).join(" · ");
+    const buttons = p.state === "downloading" ? `<button class="btn small" data-dlpause="${id}">Pause</button><button class="btn small" data-dlcancel="${id}">Cancel</button>` : paused ? `<button class="btn small primary" data-dlresume="${id}">Resume</button><button class="btn small" data-dlcancel="${id}">Cancel</button>` : "";
+    return `<span class="dl dl-full"><span class="dl-top"><b>${status}</b><small>${details}</small></span><span class="dl-bar"><i style="width:${p.state === "downloading" || paused ? pct : 100}%"></i></span>${sub ? `<small class="muted">${sub}</small>` : ""}<span class="row tight">${buttons}</span></span>`;
   }
+  if (p?.state === "cancelled") progress.delete(g.id);
   if (p?.state === "done") return `<span class="muted small">${p.kind === "installed" ? "Downloaded ✓" : p.kind === "installer" ? "Installer opened" : "Saved ✓"}</span>`;
   void os;
   const old = version && g.latest && version.id !== g.latest.id;
   return `<button class="btn small ${old ? "" : "primary"}" data-download="${esc(g.id)}" ${v ? `data-version="${esc(v.id)}"` : ""}>${p?.state === "error" ? "Try again" : old ? `Download ${esc(version.version)}` : "Download (free)"}</button>`;
 }
 const ratingLabel = (r: string) => ({ everyone: "Everyone", teen: "Teen", mature: "Mature", violent: "Violent" })[r] ?? "Not rated";
+
+/** Redraws just this game's download areas (the list card, and its page). */
+function paintDownload(id: string) {
+  const g = storeCache?.catalog.find((x) => x.id === id);
+  if (!g) return;
+  document.querySelectorAll<HTMLElement>(`[data-dlslot="${CSS.escape(id)}"]`).forEach((el) => {
+    const v = el.dataset.dlver ? g.versions?.find((x) => x.id === el.dataset.dlver) : undefined;
+    el.innerHTML = downloadInner(g, v);
+  });
+}
 
 let foundCache: Found[] | null = null;
 function addView(): string {
@@ -428,24 +456,6 @@ function wire() {
   );
   if (tab === "settings") wireSettings({ data, save, toast, render, extra: "", version: appVersion });
   if (tab === "profile") wireGamesProfile(render);
-  root.querySelectorAll<HTMLElement>("[data-download]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const g = storeCache?.catalog.find((x) => x.id === b.dataset.download);
-      if (!g) return;
-      const os = osName as "windows" | "macos" | "linux";
-      const file = b.dataset.version ? g.versions?.find((v) => v.id === b.dataset.version)?.files[os] : undefined;
-      progress.set(g.id, { state: "resolving", got: 0, total: 0 });
-      render();
-      const spec = file
-        ? { id: g.id, name: g.name, url: file.url, github: null, assets: null, page: null, size: file.size, sha256: file.sha256 || null }
-        : { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage, size: null, sha256: null };
-      void invoke("download_game", { spec }).catch((e) => {
-        progress.set(g.id, { state: "error", got: 0, total: 0, error: String(e) });
-        toast(String(e), true);
-        render();
-      });
-    }),
-  );
   // Store game pages.
   root.querySelectorAll<HTMLElement>("[data-storegame]").forEach((b) => b.addEventListener("click", () => ((storePage = b.dataset.storegame!), render(), root.scrollTo?.(0, 0))));
   const pg = tab === "store" && storePage ? storeCache?.catalog.find((x) => x.id === storePage) : null;
@@ -621,7 +631,8 @@ async function openLibrary() {
   // Store downloads: progress, and games that can go straight in the library.
   void listen<{ id: string; state: string; got: number; total: number; run?: string; kind?: string; error?: string }>("download-progress", async (e) => {
     const p = e.payload;
-    progress.set(p.id, { state: p.state, got: p.got, total: p.total, kind: p.kind, error: p.error });
+    const was = progress.get(p.id);
+    progress.set(p.id, { ...was, state: p.state, got: p.got || (p.state === "resolving" ? (was?.got ?? 0) : 0), total: p.total || (p.state === "resolving" ? (was?.total ?? 0) : 0), kind: p.kind, error: p.error, speed: (p as { speed?: number }).speed, file: (p as { file?: string }).file ?? was?.file });
     const g = storeCache?.catalog.find((x) => x.id === p.id);
     if (p.state === "error") toast(`${g?.name ?? "Download"}: ${p.error}`, true);
     if (p.state === "page") toast(`${g?.name ?? "That game"} doesn't have a direct download, so its download page opened in your browser.`);
@@ -633,7 +644,41 @@ async function openLibrary() {
       } else if (p.kind === "installer") toast(`${g.name}'s installer opened. When it's done, add the game with Add games → Choose a program.`);
       else toast(`${g.name} was saved to your downloads folder.`);
     }
-    if (tab === "store" || p.state === "done") render();
+    // Only the download area changes, so the page doesn't jump or flash.
+    if (p.state === "done" && tab !== "store") render();
+    else paintDownload(p.id);
+  });
+  // Store downloads: start, pause, resume, cancel (one listener, since download areas redraw on their own).
+  document.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-download],[data-dlpause],[data-dlresume],[data-dlcancel]");
+    if (!b) return;
+    if (b.dataset.dlpause) return void invoke("download_control", { id: b.dataset.dlpause, action: "pause" });
+    if (b.dataset.dlcancel) {
+      void invoke("download_control", { id: b.dataset.dlcancel, action: "cancel" });
+      progress.delete(b.dataset.dlcancel);
+      return paintDownload(b.dataset.dlcancel);
+    }
+    const resume = b.dataset.dlresume ? progress.get(b.dataset.dlresume) : undefined;
+    const g = storeCache?.catalog.find((x) => x.id === (b.dataset.download ?? b.dataset.dlresume));
+    if (!g) return;
+    let spec = resume?.spec;
+    let version = resume?.version;
+    if (!spec) {
+      const os = osName as "windows" | "macos" | "linux";
+      const v = b.dataset.version ? g.versions?.find((x) => x.id === b.dataset.version) : undefined;
+      const file = v?.files[os];
+      version = v?.version;
+      spec = file
+        ? { id: g.id, name: g.name, url: file.url, github: null, assets: null, page: null, size: file.size, sha256: file.sha256 || null }
+        : { id: g.id, name: g.name, url: g.downloads[os] ?? null, github: g.github ?? null, assets: g.assets?.[os] ?? null, page: g.downloads[os] ?? g.homepage, size: null, sha256: null };
+    }
+    progress.set(g.id, { ...(resume ?? { got: 0, total: 0 }), state: "resolving", spec, version, speed: 0 });
+    paintDownload(g.id);
+    void invoke("download_game", { spec }).catch((err) => {
+      progress.set(g.id, { state: "error", got: 0, total: 0, error: String(err) });
+      toast(String(err), true);
+      paintDownload(g.id);
+    });
   });
   render();
   void api.rateGames().then((d) => ((data = d), render())).catch(() => {});

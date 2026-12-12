@@ -9,7 +9,27 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Each running download's switch: 0 keep going, 1 pause (keeps what's downloaded), 2 cancel.
+static CONTROL: Mutex<Option<HashMap<String, Arc<AtomicU8>>>> = Mutex::new(None);
+pub fn control(id: &str, action: &str) {
+    if let Some(flag) = CONTROL.lock().ok().and_then(|c| c.as_ref().and_then(|m| m.get(id).cloned())) {
+        flag.store(if action == "cancel" { 2 } else { 1 }, Ordering::Relaxed);
+    } else if action == "cancel" {
+        // Paused: nothing is running, so just remove what was downloaded.
+        if let Ok(dir) = PAUSED.lock() {
+            if let Some(part) = dir.as_ref().and_then(|m| m.get(id)) {
+                let _ = fs::remove_file(part);
+            }
+        }
+    }
+}
+/// Paused downloads' unfinished files (so Cancel can remove them).
+static PAUSED: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 use tauri::{AppHandle, Emitter};
 
 #[derive(Deserialize, Clone)]
@@ -42,6 +62,9 @@ pub struct Progress {
     /// installed, installer, saved
     pub kind: Option<String>,
     pub error: Option<String>,
+    /// Bytes per second right now, and the file's name.
+    pub speed: u64,
+    pub file: Option<String>,
 }
 
 const FILE_TYPES: [&str; 11] = [".zip", ".exe", ".msi", ".dmg", ".pkg", ".appimage", ".deb", ".rpm", ".tar.gz", ".tar.xz", ".7z"];
@@ -99,7 +122,29 @@ pub fn start(app: AppHandle, spec: Spec, dir: PathBuf) {
             }
             Err(e) => return fail(e),
         };
-        match download(&url, &spec, &dir, &|got, total| emit(Progress { state: "downloading".into(), got, total, ..base.clone() })) {
+        let flag = Arc::new(AtomicU8::new(0));
+        if let Ok(mut c) = CONTROL.lock() {
+            c.get_or_insert_with(HashMap::new).insert(spec.id.clone(), flag.clone());
+        }
+        let result = download(&url, &spec, &dir, &flag, &|got, total, speed, file: &str| emit(Progress { state: "downloading".into(), got, total, speed, file: Some(file.into()), ..base.clone() }));
+        if let Ok(mut c) = CONTROL.lock() {
+            c.get_or_insert_with(HashMap::new).remove(&spec.id);
+        }
+        match result {
+            Err(e) if e.starts_with("paused:") => {
+                let mut parts = e.splitn(4, ':').skip(1);
+                let got = parts.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let total = parts.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let part = parts.next().unwrap_or("").to_string();
+                if let Ok(mut p) = PAUSED.lock() {
+                    p.get_or_insert_with(HashMap::new).insert(spec.id.clone(), PathBuf::from(&part));
+                }
+                return emit(Progress { state: "paused".into(), got, total, ..base.clone() });
+            }
+            Err(e) if e == "cancelled" => return emit(Progress { state: "cancelled".into(), ..base.clone() }),
+            _ => {}
+        }
+        match result {
             Ok(file) => {
                 let lower = file.to_string_lossy().to_lowercase();
                 let done = |kind: &str, run: Option<PathBuf>| {
@@ -135,20 +180,55 @@ pub fn start(app: AppHandle, spec: Spec, dir: PathBuf) {
     });
 }
 
-fn download(url: &str, spec: &Spec, dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
+fn download(url: &str, spec: &Spec, dir: &Path, flag: &AtomicU8, progress: &dyn Fn(u64, u64, u64, &str)) -> Result<PathBuf, String> {
     fs::create_dir_all(dir).map_err(|e| format!("Couldn't make {}: {e}", dir.display()))?;
-    let mut res = ureq::get(url).header("User-Agent", "Jace-Games-Launcher").call().map_err(|e| format!("Download failed: {e}"))?;
-    let total: u64 = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
     let name = url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().map(|n| safe_name(&percent_decode(n))).filter(|n| !n.is_empty()).unwrap_or_else(|| safe_name(&spec.name));
     let file = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
-    let mut out = fs::File::create(&part).map_err(|e| e.to_string())?;
+    // Resume a paused download: ask only for the rest.
+    let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let mut req = ureq::get(url).header("User-Agent", "Jace-Games-Launcher");
+    if have > 0 {
+        req = req.header("Range", &format!("bytes={have}-"));
+    }
+    let mut res = req.call().map_err(|e| format!("Download failed: {e}"))?;
+    let resumed = have > 0 && res.status().as_u16() == 206;
+    let rest: u64 = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let total = if rest > 0 { rest + if resumed { have } else { 0 } } else { 0 };
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+    let mut out = if resumed {
+        // The hash covers the whole file, so read what's already here first.
+        let mut old = fs::File::open(&part).map_err(|e| e.to_string())?;
+        let mut b = vec![0u8; 1024 * 1024];
+        loop {
+            let n = old.read(&mut b).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            sha2::Digest::update(&mut hasher, &b[..n]);
+        }
+        fs::OpenOptions::new().append(true).open(&part).map_err(|e| e.to_string())?
+    } else {
+        fs::File::create(&part).map_err(|e| e.to_string())?
+    };
     // Gameworks versions can be up to 250 GB.
     let mut reader = res.body_mut().with_config().limit(250 * 1024 * 1024 * 1024).reader();
-    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     let mut buf = vec![0u8; 256 * 1024];
-    let (mut got, mut last) = (0u64, Instant::now());
+    let (mut got, mut last) = (if resumed { have } else { 0 }, Instant::now());
+    let (mut win_start, mut win_bytes, mut speed) = (Instant::now(), 0u64, 0u64);
     loop {
+        match flag.load(Ordering::Relaxed) {
+            1 => {
+                let _ = out.flush();
+                return Err(format!("paused:{got}:{total}:{}", part.display()));
+            }
+            2 => {
+                drop(out);
+                let _ = fs::remove_file(&part);
+                return Err("cancelled".into());
+            }
+            _ => {}
+        }
         let n = reader.read(&mut buf).map_err(|e| format!("Download stopped: {e}"))?;
         if n == 0 {
             break;
@@ -156,9 +236,14 @@ fn download(url: &str, spec: &Spec, dir: &Path, progress: &dyn Fn(u64, u64)) -> 
         out.write_all(&buf[..n]).map_err(|e| format!("Couldn't save it: {e}"))?;
         sha2::Digest::update(&mut hasher, &buf[..n]);
         got += n as u64;
-        if last.elapsed() > Duration::from_millis(250) {
+        win_bytes += n as u64;
+        if win_start.elapsed() >= Duration::from_secs(1) {
+            speed = (win_bytes as f64 / win_start.elapsed().as_secs_f64()) as u64;
+            (win_start, win_bytes) = (Instant::now(), 0);
+        }
+        if last.elapsed() > Duration::from_millis(500) {
             last = Instant::now();
-            progress(got, total);
+            progress(got, total, speed, &name);
         }
     }
     out.flush().map_err(|e| e.to_string())?;
@@ -179,7 +264,7 @@ fn download(url: &str, spec: &Spec, dir: &Path, progress: &dyn Fn(u64, u64)) -> 
     }
     let _ = fs::remove_file(&file);
     fs::rename(&part, &file).map_err(|e| e.to_string())?;
-    progress(got, got);
+    progress(got, got, 0, &name);
     Ok(file)
 }
 

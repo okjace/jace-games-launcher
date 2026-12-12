@@ -253,6 +253,18 @@ fn ob_go(app: AppHandle, action: String) -> Option<String> {
 fn ob_url(app: AppHandle) -> Option<String> {
     overlay::browser_url(&app)
 }
+/// Pause or cancel a store download (resume = download it again: it picks up where it stopped).
+#[tauri::command]
+fn download_control(id: String, action: String) {
+    downloads::control(&id, &action);
+}
+
+/// The overlay's "Close game".
+#[tauri::command]
+fn close_game() -> Result<(), String> {
+    launch::close_running()
+}
+
 #[tauri::command]
 fn pc_specs() -> serde_json::Value {
     overlay::specs()
@@ -589,6 +601,8 @@ pub fn run() {
             ob_url,
             sys_stats,
             pc_specs,
+            download_control,
+            close_game,
             pins_sync,
             desktop_name,
             setup_desktop_key,

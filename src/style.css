@@ -287,3 +287,7 @@ html:has(> body.overlay-body), html:has(> body.pins-body) { background: transpar
 .gp-review > .btn { align-self: flex-start; }
 .gp-reply { background: rgba(34, 197, 94, 0.1); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 @media (max-width: 900px) { .gp-main { grid-template-columns: 1fr; } }
+.dl-slot { display: contents; }
+.dl-full { display: flex; flex-direction: column; gap: 4px; min-width: 200px; width: 100%; }
+.dl-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.dl-full .dl-bar { width: 100%; }

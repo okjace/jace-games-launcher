@@ -84,7 +84,7 @@ function panel(): string {
       const mins = playing
         ? clockText(Date.now() - playing.started * 1000)
         : "";
-      return `<section class="panel"><h3>Now playing</h3>${playing ? `<p class="ov-game">${esc(playing.name)}</p><p class="muted">${mins} this session</p>` : `<p class="muted">Nothing running from the launcher.</p>`}</section>
+      return `<section class="panel"><h3>Now playing</h3>${playing ? `<p class="ov-game">${esc(playing.name)}</p><p class="muted">${mins} this session</p><button class="btn small danger" id="ov-close-game">Close game</button>` : `<p class="muted">Nothing running from the launcher.</p>`}</section>
         <section class="panel"><h3>Quick links</h3><div class="row">${QUICK.map(([n, u]) => `<button class="btn" data-browse="${esc(u)}">${esc(n)}</button>`).join("")}</div></section>`;
     }
     case "browser":
@@ -324,6 +324,22 @@ function wire() {
     }),
   );
   wireChat();
+  // Close the running game (asks once more first, so it isn't closed by accident).
+  const closeBtn = $("ov-close-game");
+  closeBtn?.addEventListener("click", async () => {
+    if (closeBtn.dataset.sure !== "1") {
+      closeBtn.dataset.sure = "1";
+      closeBtn.textContent = "Click again to close it";
+      setTimeout(() => ((closeBtn.dataset.sure = ""), (closeBtn.textContent = "Close game")), 4000);
+      return;
+    }
+    closeBtn.textContent = "Closing…";
+    try {
+      await invoke("close_game");
+    } catch (e) {
+      closeBtn.textContent = String(e);
+    }
+  });
   // Notes (saved as you type).
   const notes = $("ov-notes") as HTMLTextAreaElement | null;
   let t = 0;
