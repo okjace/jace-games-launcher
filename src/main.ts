@@ -77,15 +77,25 @@ function loadSteamMissing(force = false) {
     .catch((e) => ((steamMissing = []), (steamMissingError = String(e))))
     .finally(() => tab === "library" && !selected && render());
 }
+/** Steam games taken off the "Not installed" list (kept on this computer). */
+const steamHidden = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem("steam-hidden") ?? "[]");
+  } catch {
+    return [];
+  }
+};
 function steamMissingHtml(): string {
   if (!data.games.some((g) => g.kind === "steam") && !data.settings.steam_key) return "";
   loadSteamMissing();
   if (steamMissing === null) return `<h2>Not installed <span class="muted small">from Steam</span></h2><p class="muted small">Looking at your Steam library…</p>`;
   if (steamMissingError) return `<h2>Not installed <span class="muted small">from Steam</span></h2><p class="muted small">${esc(steamMissingError)}</p>`;
-  if (!steamMissing?.length) return "";
-  return `<h2>Not installed <span class="muted small">from Steam · ${steamMissing.length}</span></h2>
-    <div class="grid">${steamMissing.map((s) => `<div class="card not-installed"><div class="art"><img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()" /><span>${esc(initials(s.name))}</span></div><b>${esc(s.name)}</b><div class="row tight"><button class="btn small primary" data-steaminstall="${esc(s.appid)}">Install</button></div></div>`).join("")}</div>
-    ${data.settings.steam_key ? "" : `<p class="muted small">These are the Steam games you've played. To see every game you own, add a Steam Web API key in Settings.</p>`}`;
+  const hiddenIds = steamHidden();
+  const list = (steamMissing ?? []).filter((s) => !hiddenIds.includes(s.appid));
+  if (!list.length) return hiddenIds.length ? `<p class="muted small">${hiddenIds.length} hidden Steam game${hiddenIds.length === 1 ? "" : "s"} · <button class="link" data-steamunhide>Show them again</button></p>` : "";
+  return `<h2>Not installed <span class="muted small">from Steam · ${list.length}</span></h2>
+    <div class="grid">${list.map((s) => `<div class="card not-installed"><div class="art"><img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()" /><span>${esc(initials(s.name))}</span></div><b>${esc(s.name)}</b><div class="row tight"><button class="btn small primary" data-steaminstall="${esc(s.appid)}">Install</button><button class="btn small" data-steamhide="${esc(s.appid)}" title="Take it off this list (for games you removed from Steam)">Hide</button></div></div>`).join("")}</div>
+    <p class="muted small">${data.settings.steam_key ? "" : "These are Steam games you've played. Steam doesn't say which ones you've removed or refunded, so use Hide for those, or add a Steam Web API key in Settings for an exact list. "}${hiddenIds.length ? `${hiddenIds.length} hidden · <button class="link" data-steamunhide>Show them again</button>` : ""}</p>`;
 }
 
 /** After Install: look for newly installed Steam games every 30 seconds for an hour (quietly). */
@@ -548,6 +558,18 @@ function wire() {
     toast("Saved.");
     render();
   });
+  root.querySelectorAll<HTMLElement>("[data-steamhide]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localStorage.setItem("steam-hidden", JSON.stringify([...new Set([...steamHidden(), b.dataset.steamhide!])]));
+      render();
+    }),
+  );
+  root.querySelectorAll<HTMLElement>("[data-steamunhide]").forEach((b) =>
+    b.addEventListener("click", () => {
+      localStorage.removeItem("steam-hidden");
+      render();
+    }),
+  );
   root.querySelectorAll<HTMLElement>("[data-steaminstall]").forEach((b) =>
     b.addEventListener("click", async () => {
       try {
