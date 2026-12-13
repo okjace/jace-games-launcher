@@ -375,6 +375,7 @@ pub fn not_installed(key: &str, names: &mut std::collections::HashMap<String, St
     let installed: std::collections::HashSet<String> = scan().into_iter().map(|g| g.appid).collect();
     let mut ids: Vec<String> = vec![];
     let key = key.trim();
+    // (With a key, Steam's own list of what you own is used as is.)
     if !key.is_empty() {
         let mut res = ureq::get("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/")
             .query("key", key)
@@ -390,8 +391,11 @@ pub fn not_installed(key: &str, names: &mut std::collections::HashMap<String, St
             ids.push(id.to_string());
         }
     }
+    // Games you've played are only listed while they're still in your Steam library: Steam keeps
+    // their pictures in appcache/librarycache/<appid> (refunded games lose them).
+    let in_library = |id: &str| steam_roots().iter().any(|r| r.join("appcache/librarycache").join(id).is_dir());
     for id in played_appids(&userdata) {
-        if !ids.contains(&id) {
+        if !ids.contains(&id) && in_library(&id) {
             ids.push(id);
         }
     }
