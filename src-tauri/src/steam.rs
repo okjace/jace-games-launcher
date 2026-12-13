@@ -466,3 +466,52 @@ mod missing_tests {
         }
     }
 }
+
+/// Is Steam on this computer? And can the launcher install it itself (Linux with Flatpak)?
+pub fn status() -> serde_json::Value {
+    let has_flatpak = cfg!(target_os = "linux") && std::process::Command::new("flatpak").arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    serde_json::json!({ "installed": !steam_roots().is_empty() || has_steam_program(), "can_install": has_flatpak })
+}
+fn has_steam_program() -> bool {
+    if cfg!(target_os = "linux") {
+        std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("steam").is_file()))
+            || std::process::Command::new("flatpak").args(["info", "com.valvesoftware.Steam"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+    } else if cfg!(target_os = "macos") {
+        std::path::Path::new("/Applications/Steam.app").exists()
+    } else {
+        false
+    }
+}
+
+/// Installs Steam. Linux with Flatpak: the official Steam from Flathub, for this user only (no password
+/// needed), waiting until it's done. Anywhere else: opens Steam's download page. Ok(true) = installed here.
+pub fn get() -> Result<bool, String> {
+    use std::process::Command;
+    if status()["can_install"].as_bool() == Some(true) {
+        let run = |args: &[&str]| -> Result<(), String> {
+            let mut c = Command::new("flatpak");
+            c.args(args);
+            crate::launch::clean_env(&mut c);
+            let out = c.output().map_err(|e| format!("Couldn't run Flatpak: {e}"))?;
+            if out.status.success() {
+                return Ok(());
+            }
+            let err = String::from_utf8_lossy(&out.stderr).to_string();
+            let last = err.lines().last().map(str::to_string).unwrap_or_default();
+            Err(if last.is_empty() { "Flatpak couldn't install Steam.".to_string() } else { last })
+        };
+        run(&["remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"])?;
+        run(&["install", "--user", "-y", "--noninteractive", "flathub", "com.valvesoftware.Steam"])?;
+        return Ok(true);
+    }
+    crate::launch::open("https://store.steampowered.com/about/")?;
+    Ok(false)
+}
+
+/// The Steam store: in Steam when it's installed (no main window first), else on the web.
+pub fn store() -> Result<(), String> {
+    if (!steam_roots().is_empty() || has_steam_program()) && run_steam(&["steam://store"]) {
+        return Ok(());
+    }
+    crate::launch::open("https://store.steampowered.com/")
+}

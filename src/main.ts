@@ -77,6 +77,19 @@ function loadSteamMissing(force = false) {
     .catch((e) => ((steamMissing = []), (steamMissingError = String(e))))
     .finally(() => tab === "library" && !selected && render());
 }
+/** Is Steam installed (checked once; again after installing it)? */
+let steamState: { installed: boolean; can_install: boolean } | null = null;
+let gettingSteam = false;
+function loadSteamState() {
+  if (steamState) return;
+  steamState = { installed: true, can_install: false }; // until we know
+  invoke<{ installed: boolean; can_install: boolean }>("steam_status").then((s) => ((steamState = s), render())).catch(() => {});
+}
+function getSteamButton(): string {
+  if (gettingSteam) return `<button class="btn small" disabled>Installing Steam… (a few minutes)</button>`;
+  return `<button class="btn small primary" data-getsteam>${steamState?.can_install ? "Install Steam" : "Get Steam"}</button>`;
+}
+
 /** Steam games taken off the "Not installed" list (kept on this computer). */
 const steamHidden = (): string[] => {
   try {
@@ -86,6 +99,8 @@ const steamHidden = (): string[] => {
   }
 };
 function steamMissingHtml(): string {
+  loadSteamState();
+  if (steamState && !steamState.installed) return `<h2>Steam</h2><div class="panel"><p>Steam isn't on this computer. Install it to play your Steam games from here.</p><div class="row tight">${getSteamButton()}</div></div>`;
   if (!data.games.some((g) => g.kind === "steam") && !data.settings.steam_key) return "";
   loadSteamMissing();
   if (steamMissing === null) return `<h2>Not installed <span class="muted small">from Steam</span></h2><p class="muted small">Looking at your Steam library…</p>`;
@@ -307,7 +322,15 @@ function storeView(): string {
       })
       .join("") || `<p class="muted">Nothing here right now.</p>`}</div>
     ${hidden ? `<p class="muted small">${hidden} game${hidden === 1 ? " is" : "s are"} hidden by the content filter (Settings).</p>` : ""}
+    ${steamStoreHtml()}
     <p class="muted small">Downloads go to your downloads folder (Settings). Games that come as a zip or AppImage go straight into your library; installers open for you.</p>`;
+}
+
+/** The Store's Steam section: buy and get Steam games in Steam's store; they show up in your library. */
+function steamStoreHtml(): string {
+  loadSteamState();
+  return `<h2>Steam games</h2><div class="panel steam-panel"><p>Get games from Steam's store. Once they're installed in Steam, they show up in your library here, and you play them from the launcher.</p>
+    <div class="row tight"><button class="btn small primary" data-steamstore>Open the Steam store</button>${steamState && !steamState.installed ? getSteamButton() : ""}</div></div>`;
 }
 
 /** Store downloads in progress, by game id. */
@@ -558,6 +581,27 @@ function wire() {
     toast("Saved.");
     render();
   });
+  root.querySelectorAll<HTMLElement>("[data-steamstore]").forEach((b) => b.addEventListener("click", () => void invoke("steam_store").catch((e) => toast(String(e), true))));
+  root.querySelectorAll<HTMLElement>("[data-getsteam]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (gettingSteam) return;
+      const here = steamState?.can_install;
+      gettingSteam = !!here;
+      render();
+      try {
+        const done = await invoke<boolean>("steam_get");
+        if (done) {
+          toast("Steam is installed. Open it once to sign in, then your games show up here.");
+          steamState = null;
+          steamMissing = undefined;
+        } else toast("Steam's download page opened in your browser. Install it, then come back here.");
+      } catch (e) {
+        toast(String(e), true);
+      }
+      gettingSteam = false;
+      render();
+    }),
+  );
   root.querySelectorAll<HTMLElement>("[data-steamhide]").forEach((b) =>
     b.addEventListener("click", () => {
       localStorage.setItem("steam-hidden", JSON.stringify([...new Set([...steamHidden(), b.dataset.steamhide!])]));

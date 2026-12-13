@@ -146,6 +146,24 @@ async fn steam_not_installed(app: AppHandle) -> Result<Vec<steam::NotInstalled>,
     .map_err(|e| e.to_string())?
 }
 
+/// Is Steam installed (and can the launcher install it)?
+#[tauri::command]
+async fn steam_status() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(steam::status).await.unwrap_or_default()
+}
+
+/// Installs Steam (Linux with Flatpak) or opens its download page. True when it's installed now.
+#[tauri::command]
+async fn steam_get() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(steam::get).await.map_err(|e| e.to_string())?
+}
+
+/// Opens the Steam store (in Steam, or on the web without it).
+#[tauri::command]
+fn steam_store() -> Result<(), String> {
+    steam::store()
+}
+
 /// Opens Steam's install box for a game.
 #[tauri::command]
 fn steam_install(appid: String) -> Result<(), String> {
@@ -709,7 +727,10 @@ pub fn run() {
             proton_versions,
             steam_achievements,
             steam_not_installed,
-            steam_install
+            steam_install,
+            steam_status,
+            steam_get,
+            steam_store
         ])
         .run(tauri::generate_context!())
         .expect("Jace Games Launcher couldn't start");
