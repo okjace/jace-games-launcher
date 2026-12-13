@@ -301,3 +301,164 @@ mod ach_tests {
         assert!(super::achievements("abc").is_none());
     }
 }
+
+/// A Steam game you have (or have played) that isn't installed on this computer.
+#[derive(Serialize, Clone, Debug)]
+pub struct NotInstalled {
+    pub appid: String,
+    pub name: String,
+    pub image: String,
+}
+
+/// The Steam account used most recently here: its userdata folder and 64-bit Steam id.
+fn account() -> Option<(PathBuf, u64)> {
+    let mut found: Vec<(std::time::SystemTime, PathBuf, u64)> = vec![];
+    for root in steam_roots() {
+        let Ok(users) = fs::read_dir(root.join("userdata")) else { continue };
+        for u in users.flatten() {
+            let Ok(id) = u.file_name().to_string_lossy().parse::<u64>() else { continue };
+            if id == 0 {
+                continue;
+            }
+            let cfg = u.path().join("config/localconfig.vdf");
+            if let Ok(m) = fs::metadata(&cfg).and_then(|m| m.modified()) {
+                found.push((m, u.path(), 76561197960265728 + id));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().next().map(|(_, p, id)| (p, id))
+}
+
+/// The app ids in localconfig.vdf's "apps" block: the games this Steam account has opened.
+fn played_appids(userdata: &Path) -> Vec<String> {
+    let Ok(text) = fs::read_to_string(userdata.join("config/localconfig.vdf")) else { return vec![] };
+    let lower = text.to_lowercase();
+    let Some(start) = lower.find("\"apps\"") else { return vec![] };
+    let mut out = vec![];
+    let (mut depth, mut last) = (0i32, String::new());
+    let mut chars = text[start + 6..].chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                last.clear();
+                for c in chars.by_ref() {
+                    if c == '"' {
+                        break;
+                    }
+                    last.push(c);
+                }
+            }
+            '{' => {
+                if depth == 1 && !last.is_empty() && last.chars().all(|c| c.is_ascii_digit()) {
+                    out.push(last.clone());
+                }
+                depth += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth <= 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Games you own (with a Steam Web API key) or have played (without one) that aren't installed here.
+/// Names come from the key's list, else Steam's store (only real games: no tools, DLC or soundtracks),
+/// and are remembered in `names` so the store is asked once per game.
+pub fn not_installed(key: &str, names: &mut std::collections::HashMap<String, String>) -> Result<Vec<NotInstalled>, String> {
+    let (userdata, steamid) = account().ok_or("Steam isn't set up on this computer (or you haven't signed in to it yet).")?;
+    let installed: std::collections::HashSet<String> = scan().into_iter().map(|g| g.appid).collect();
+    let mut ids: Vec<String> = vec![];
+    let key = key.trim();
+    if !key.is_empty() {
+        let mut res = ureq::get("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/")
+            .query("key", key)
+            .query("steamid", steamid.to_string())
+            .query("include_appinfo", "1")
+            .query("include_played_free_games", "1")
+            .call()
+            .map_err(|e| if e.to_string().contains("403") || e.to_string().contains("401") { "Steam didn't accept that Web API key. Check it in Settings.".to_string() } else { format!("Couldn't reach Steam: {e}") })?;
+        let v: serde_json::Value = res.body_mut().read_json().map_err(|e| e.to_string())?;
+        for g in v.pointer("/response/games").and_then(|g| g.as_array()).cloned().unwrap_or_default() {
+            let (Some(id), Some(name)) = (g.get("appid").and_then(|x| x.as_u64()), g.get("name").and_then(|x| x.as_str())) else { continue };
+            names.insert(id.to_string(), name.to_string());
+            ids.push(id.to_string());
+        }
+    }
+    for id in played_appids(&userdata) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let mut out = vec![];
+    for id in ids {
+        if installed.contains(&id) || is_tool("", &id) {
+            continue;
+        }
+        if !names.contains_key(&id) {
+            // "" = not a game (or Steam doesn't know it): remembered so it isn't asked again.
+            let name = store_name(&id).unwrap_or_default();
+            names.insert(id.clone(), name);
+        }
+        let name = names.get(&id).cloned().unwrap_or_default();
+        if name.is_empty() || is_tool(&name, &id) {
+            continue;
+        }
+        out.push(NotInstalled { image: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/header.jpg"), appid: id, name });
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(out)
+}
+
+/// A game's name from Steam's store (None for DLC, tools, soundtracks and apps that aren't games).
+fn store_name(appid: &str) -> Option<String> {
+    let mut res = ureq::get("https://store.steampowered.com/api/appdetails").query("appids", appid).query("filters", "basic").call().ok()?;
+    let v: serde_json::Value = res.body_mut().read_json().ok()?;
+    let data = v.get(appid)?.get("data")?;
+    if data.get("type").and_then(|t| t.as_str()) != Some("game") {
+        return None;
+    }
+    data.get("name").and_then(|n| n.as_str()).map(String::from)
+}
+
+/// Opens Steam's install box for a game (Steam asks where to put it), without the main Steam window.
+pub fn install(appid: &str) -> Result<(), String> {
+    if !appid.chars().all(|c| c.is_ascii_digit()) || appid.is_empty() {
+        return Err("That isn't a Steam game id.".into());
+    }
+    let url = format!("steam://install/{appid}");
+    if run_steam(&["-silent", &url]) {
+        return Ok(());
+    }
+    crate::launch::open(&url)
+}
+
+#[cfg(test)]
+mod lib_tests {
+    #[test]
+    fn reads_played_games() {
+        if let Some((u, id)) = super::account() {
+            let ids = super::played_appids(&u);
+            println!("account {id}, {} played: {:?}", ids.len(), &ids[..ids.len().min(8)]);
+            assert!(ids.iter().all(|i| i.chars().all(|c| c.is_ascii_digit())));
+        }
+    }
+}
+
+#[cfg(test)]
+mod missing_tests {
+    /// Uses this computer's Steam and Steam's store (skips without Steam). Run with --ignored.
+    #[test]
+    #[ignore]
+    fn lists_not_installed() {
+        let mut names = std::collections::HashMap::new();
+        if let Ok(list) = super::not_installed("", &mut names) {
+            println!("{} not installed: {:?}", list.len(), list.iter().map(|g| g.name.as_str()).collect::<Vec<_>>());
+        }
+    }
+}

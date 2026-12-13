@@ -24,6 +24,8 @@ export type Settings = {
   overlay_on: boolean;
   hide_while_playing: boolean;
   auto_steam: boolean;
+  /** Optional Steam Web API key: lists every game you own on Steam. */
+  steam_key?: string;
   notes: string;
   filter?: string;
   filter_pin?: string;

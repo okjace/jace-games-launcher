@@ -72,6 +72,9 @@ pub struct Settings {
     /// Find Steam games by itself when the launcher opens.
     #[serde(default = "yes")]
     pub auto_steam: bool,
+    /// Optional Steam Web API key (the person makes their own): lists every game they own on Steam.
+    #[serde(default)]
+    pub steam_key: String,
     #[serde(default)]
     pub notes: String,
     /// What the content filter hides: "off", "mature" (adult games) or "strict" (adult and violent games).

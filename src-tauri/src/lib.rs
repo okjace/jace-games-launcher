@@ -129,6 +129,29 @@ async fn steam_achievements(appid: String) -> Option<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(move || steam::achievements(&appid)).await.ok().flatten()
 }
 
+/// Steam games you have (or have played) that aren't installed here. Names are remembered in steam-names.json.
+#[tauri::command]
+async fn steam_not_installed(app: AppHandle) -> Result<Vec<steam::NotInstalled>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = library::load(&app).settings.steam_key;
+        let file = app.path().app_data_dir().map_err(|e| e.to_string())?.join("steam-names.json");
+        let mut names: std::collections::HashMap<String, String> = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let out = steam::not_installed(&key, &mut names);
+        if let Ok(t) = serde_json::to_string(&names) {
+            let _ = std::fs::write(&file, t);
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens Steam's install box for a game.
+#[tauri::command]
+fn steam_install(appid: String) -> Result<(), String> {
+    steam::install(&appid)
+}
+
 /// The Proton versions installed (Linux), newest first.
 #[tauri::command]
 async fn proton_versions() -> Vec<proton::Proton> {
@@ -684,7 +707,9 @@ pub fn run() {
             setup_uninstall,
             app_info,
             proton_versions,
-            steam_achievements
+            steam_achievements,
+            steam_not_installed,
+            steam_install
         ])
         .run(tauri::generate_context!())
         .expect("Jace Games Launcher couldn't start");

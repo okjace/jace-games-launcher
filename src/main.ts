@@ -66,6 +66,44 @@ function tile(g: Game, big = false) {
 
 // ---------- adding games ----------
 
+/** Steam games you have that aren't installed here (loaded once; again after Steam changes). */
+let steamMissing: { appid: string; name: string; image: string }[] | null | undefined;
+let steamMissingError = "";
+function loadSteamMissing(force = false) {
+  if (steamMissing !== undefined && !force) return;
+  steamMissing = null;
+  invoke<{ appid: string; name: string; image: string }[]>("steam_not_installed")
+    .then((l) => ((steamMissing = l), (steamMissingError = "")))
+    .catch((e) => ((steamMissing = []), (steamMissingError = String(e))))
+    .finally(() => tab === "library" && !selected && render());
+}
+function steamMissingHtml(): string {
+  if (!data.games.some((g) => g.kind === "steam") && !data.settings.steam_key) return "";
+  loadSteamMissing();
+  if (steamMissing === null) return `<h2>Not installed <span class="muted small">from Steam</span></h2><p class="muted small">Looking at your Steam library…</p>`;
+  if (steamMissingError) return `<h2>Not installed <span class="muted small">from Steam</span></h2><p class="muted small">${esc(steamMissingError)}</p>`;
+  if (!steamMissing?.length) return "";
+  return `<h2>Not installed <span class="muted small">from Steam · ${steamMissing.length}</span></h2>
+    <div class="grid">${steamMissing.map((s) => `<div class="card not-installed"><div class="art"><img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()" /><span>${esc(initials(s.name))}</span></div><b>${esc(s.name)}</b><div class="row tight"><button class="btn small primary" data-steaminstall="${esc(s.appid)}">Install</button></div></div>`).join("")}</div>
+    ${data.settings.steam_key ? "" : `<p class="muted small">These are the Steam games you've played. To see every game you own, add a Steam Web API key in Settings.</p>`}`;
+}
+
+/** After Install: look for newly installed Steam games every 30 seconds for an hour (quietly). */
+let installWatch = 0;
+function watchSteamInstall() {
+  clearInterval(installWatch);
+  let left = 120;
+  installWatch = window.setInterval(async () => {
+    const before = data.games.length;
+    await importSteam(true);
+    if (data.games.length > before) {
+      loadSteamMissing(true);
+      toast("A Steam game finished installing. It's in your library now.");
+    }
+    if (--left <= 0) clearInterval(installWatch);
+  }, 30_000);
+}
+
 async function importSteam(quiet = false) {
   const found = await api.steam().catch(() => []);
   const fresh = found.map((s) => newGame({ id: `steam-${s.appid}`, name: s.name, kind: "steam", target: s.appid, source: "steam", cwd: s.folder }));
@@ -75,7 +113,8 @@ async function importSteam(quiet = false) {
   void api.rateGames().then((d) => ((data = d), render())).catch(() => {});
   const added = data.games.length - before;
   if (!quiet) toast(found.length === 0 ? "No Steam games found on this computer." : added ? `Added ${added} Steam game${added === 1 ? "" : "s"}.` : "Your Steam games are already here.");
-  render();
+  if (added) steamMissing = undefined; // installed ones leave the "Not installed" list
+  if (!quiet || added) render();
 }
 
 async function addFound(f: Found) {
@@ -167,7 +206,7 @@ function libraryView(): string {
         <div class="row"><button class="btn primary" data-go="add">Add games</button><button class="btn" data-go="store">Browse the store</button></div></div>`;
     }
     const grid = (list: Game[]) => `<div class="grid">${list.map((x) => `<button class="card" data-pick="${esc(x.id)}">${tile(x)}<b>${esc(x.name)}</b><small>${esc(badge(x))}</small></button>`).join("")}</div>`;
-    return `${recent.length ? `<h2>Recently played</h2>${grid(recent)}` : ""}<h2>All games <span class="muted small">${all.length}</span></h2>${grid(all)}${hidden ? `<p class="muted small">${hidden} game${hidden === 1 ? " is" : "s are"} hidden by the content filter (Settings).</p>` : ""}`;
+    return `${recent.length ? `<h2>Recently played</h2>${grid(recent)}` : ""}<h2>All games <span class="muted small">${all.length}</span></h2>${grid(all)}${hidden ? `<p class="muted small">${hidden} game${hidden === 1 ? " is" : "s are"} hidden by the content filter (Settings).</p>` : ""}${steamMissingHtml()}`;
   }
   const kindText = { steam: "Steam game: starts through Steam", web: "Browser game: plays in a launcher window", link: "Opens with its link", app: osName === "linux" && /\.(exe|bat|msi)$/i.test(g.target) ? "Windows game: plays with Proton" : "Program on this computer" }[g.kind];
   return `<div class="hero">${tile(g, true)}
@@ -509,6 +548,19 @@ function wire() {
     toast("Saved.");
     render();
   });
+  root.querySelectorAll<HTMLElement>("[data-steaminstall]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await invoke("steam_install", { appid: b.dataset.steaminstall });
+        toast("Steam's install box is opening. Once it's installed, the game shows up here by itself.");
+        b.textContent = "Installing in Steam…";
+        (b as HTMLButtonElement).disabled = true;
+        watchSteamInstall();
+      } catch (e) {
+        toast(String(e), true);
+      }
+    }),
+  );
   root.querySelectorAll<HTMLElement>("[data-gtab]").forEach((b) => b.addEventListener("click", () => ((gameTab = b.dataset.gtab as typeof gameTab), render())));
   $("g-store")?.addEventListener("click", () => {
     if (!g) return;
@@ -752,6 +804,7 @@ async function openLibrary() {
   setChatSounds(data.settings.chat_sounds !== false);
   tab = (["library", "store", "friends"].includes(data.settings.start_tab ?? "") ? data.settings.start_tab : "library") as Tab;
   document.documentElement.addEventListener("settings-changed", () => {
+    steamMissing = undefined; // the Steam key may have changed
     applyLook(data.settings);
     setChatSounds(data.settings.chat_sounds !== false);
   });

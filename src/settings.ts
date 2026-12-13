@@ -60,6 +60,8 @@ export function settingsHtml(c: Ctx): string {
       ${check("show_playtime", "Show playtime on game pages")}
       ${check("confirm_play", "Ask before starting a game")}
       ${check("auto_steam", "Find new Steam games when the launcher opens")}
+      <label>Steam Web API key <small class="muted">(optional)</small><input type="password" data-set="steam_key" autocomplete="off" placeholder="Shows every game you own on Steam" /></label>
+      <p class="muted small">Without a key, the library shows the Steam games you've played that aren't installed. With one, it shows every game you own. Make your own free key at <button class="link" data-open="https://steamcommunity.com/dev/apikey">steamcommunity.com/dev/apikey</button> (any domain name works) and paste it here. It stays on this computer and is only sent to Steam.</p>
       ${check("hide_while_playing", "Hide the launcher while a game is running", "It comes back when the game closes.")}
     </section>
 
