@@ -210,7 +210,7 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
             Ok(true)
         }
         Kind::Steam => {
-            open(&format!("steam://rungameid/{}", game.target))?;
+            crate::steam::launch(&game.target)?;
             // Follow it if we can spot it running from its folder (for the overlay key and playtime).
             match game.cwd.clone().filter(|c| std::path::Path::new(c).is_dir()) {
                 Some(folder) => {

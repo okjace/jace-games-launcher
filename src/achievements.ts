@@ -33,3 +33,32 @@ export function achievementsHtml(list: Ach[] | null | undefined): string {
       .map((a) => `<div class="ach ${a.unlocked_at ? "got" : ""}"><span>${a.unlocked_at ? "🏆" : a.hidden ? "❔" : "🔒"}</span><span><b>${esc(a.name)}</b><small>${esc(a.description)}</small>${a.unlocked_at ? `<small class="muted">Unlocked ${new Date(a.unlocked_at).toLocaleDateString()}</small>` : ""}</span><small class="muted">${a.percent}% of players</small></div>`)
       .join("")}</div>`;
 }
+
+/** Your Steam achievements for a Steam game (read from Steam's own files on this computer). */
+type SteamAch = { name: string; description: string; image?: string | null; unlocked?: number | null; percent?: number | null };
+type SteamAchs = { got: number; total: number; recent: SteamAch[]; todo: SteamAch[] } | null;
+const steamCache = new Map<string, SteamAchs | undefined>();
+export function steamAchievementsFor(appid: string, then: () => void): SteamAchs | undefined {
+  if (!steamCache.has(appid)) {
+    steamCache.set(appid, undefined);
+    void invoke<SteamAchs>("steam_achievements", { appid })
+      .then((r) => (steamCache.set(appid, r), then()))
+      .catch(() => (steamCache.set(appid, null), then()));
+  }
+  return steamCache.get(appid);
+}
+/** Forget them, so they're read again (after playing). */
+export const refreshSteamAchievements = () => steamCache.clear();
+
+export function steamAchievementsHtml(a: SteamAchs | undefined): string {
+  if (a === undefined) return `<p class="muted">Loading Steam achievements…</p>`;
+  if (!a) return `<p class="muted">No Steam achievements to show yet. Steam saves them on this computer once you've played the game (and opened it in your Steam library).</p>`;
+  if (!a.total) return `<p class="muted">This game has no Steam achievements.</p>`;
+  const pct = Math.round((a.got / a.total) * 100);
+  const row = (x: SteamAch, got: boolean) =>
+    `<div class="ach ${got ? "got" : ""}">${x.image ? `<img class="ach-img" src="${esc(x.image)}" alt="" loading="lazy" onerror="this.remove()" />` : `<span>${got ? "🏆" : "🔒"}</span>`}<span><b>${esc(x.name)}</b><small>${esc(x.description)}</small>${got && x.unlocked ? `<small class="muted">Unlocked ${new Date(x.unlocked * 1000).toLocaleDateString()}</small>` : ""}</span>${x.percent != null ? `<small class="muted">${x.percent}% of players</small>` : ""}</div>`;
+  return `<div class="ach-head"><b>${a.got} of ${a.total} Steam achievements</b><span class="dl-bar"><i style="width:${pct}%"></i></span></div>
+    ${a.recent.length ? `<h3>Recently unlocked</h3><div class="ach-list">${a.recent.map((x) => row(x, true)).join("")}</div>` : ""}
+    ${a.todo.length ? `<h3>Still to get${a.total - a.got > a.todo.length ? ` <small class="muted">(${a.todo.length} of ${a.total - a.got} shown)</small>` : ""}</h3><div class="ach-list">${a.todo.map((x) => row(x, false)).join("")}</div>` : ""}
+    <p class="muted small">From Steam. They unlock in Steam as you play, and show up here after.</p>`;
+}

@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as pickFile } from "@tauri-apps/plugin-dialog";
-import { achievementsFor, achievementsHtml, storeIdOf } from "./achievements";
+import { achievementsFor, achievementsHtml, storeIdOf, steamAchievementsFor, steamAchievementsHtml, refreshSteamAchievements } from "./achievements";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { closeChat, friendsView, groupsView, primeSocial, sendPresence, setChatSounds, socialConnected, wireSocial } from "./social";
 import { applyLook, keyRecording, settingsHtml, wireSettings } from "./settings";
@@ -182,8 +182,8 @@ function libraryView(): string {
       </div>
       <p class="muted small">${g.kind === "app" && data.settings.show_playtime !== false ? esc(hours(g.playtime)) : ""}${g.last_played ? `${g.kind === "app" ? " · " : ""}last played ${new Date(g.last_played * 1000).toLocaleDateString()}` : ""}</p>
     </div></div>
-    ${storeIdOf(g.id) ? `<nav class="game-tabs"><button data-gtab="overview" class="${gameTab === "overview" ? "on" : ""}">Overview</button><button data-gtab="achievements" class="${gameTab === "achievements" ? "on" : ""}">Achievements</button></nav>` : ""}
-    ${storeIdOf(g.id) && gameTab === "achievements" ? `<section class="panel">${achievementsHtml(achievementsFor(storeIdOf(g.id)!, render))}</section>` : storeInfo(g)}
+    ${storeIdOf(g.id) || g.kind === "steam" ? `<nav class="game-tabs"><button data-gtab="overview" class="${gameTab === "overview" ? "on" : ""}">Overview</button><button data-gtab="achievements" class="${gameTab === "achievements" ? "on" : ""}">Achievements</button></nav>` : ""}
+    ${gameTab === "achievements" && storeIdOf(g.id) ? `<section class="panel">${achievementsHtml(achievementsFor(storeIdOf(g.id)!, render))}</section>` : gameTab === "achievements" && g.kind === "steam" ? `<section class="panel">${steamAchievementsHtml(steamAchievementsFor(g.target, render))}</section>` : storeInfo(g)}
     <details class="panel"><summary>Game settings</summary>
       <label>Name <input id="g-name" value="${esc(g.name)}" /></label>
       ${g.kind === "app" ? `<label>Program <input id="g-target" value="${esc(g.target)}" /></label><label>Launch options <input id="g-args" value="${esc(g.args.join(" "))}" placeholder="like -fullscreen" /></label>` : ""}
@@ -824,6 +824,7 @@ async function openLibrary() {
   presenceTimer = window.setInterval(() => void tell(), 120_000);
   if (data.settings.auto_steam) void importSteam(true);
   void listen("game-exited", async () => {
+    refreshSteamAchievements();
     data = await api.library();
     render();
   });

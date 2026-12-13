@@ -168,3 +168,112 @@ mod tests {
         assert!(kv.contains(&("path".into(), "D:\\SteamLibrary".into())));
     }
 }
+
+/// Starts a Steam game with Steam kept in the background: no Steam window (it sits in the tray).
+/// Steam itself still has to run: games use it for their achievements, saves and copy protection.
+/// Falls back to the steam:// link (which shows Steam) if Steam's program can't be found.
+pub fn launch(appid: &str) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    if !appid.chars().all(|c| c.is_ascii_digit()) || appid.is_empty() {
+        return Err("That isn't a Steam game id.".into());
+    }
+    let args = ["-silent", "-applaunch", appid];
+    let mut tries: Vec<Command> = vec![];
+    if cfg!(target_os = "windows") {
+        for root in steam_roots() {
+            let exe = root.join("steam.exe");
+            if exe.is_file() {
+                let mut c = Command::new(exe);
+                c.args(args);
+                tries.push(c);
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.args(["-g", "-a", "Steam", "--args"]).args(args);
+        tries.push(c);
+    } else {
+        let flatpak = steam_roots().first().is_some_and(|r| r.to_string_lossy().contains("com.valvesoftware.Steam"));
+        let mut native = Command::new("steam");
+        native.args(args);
+        let mut fp = Command::new("flatpak");
+        fp.args(["run", "com.valvesoftware.Steam"]).args(args);
+        if flatpak {
+            tries.push(fp);
+            tries.push(native);
+        } else {
+            tries.push(native);
+            tries.push(fp);
+        }
+    }
+    for mut c in tries {
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        crate::launch::clean_env(&mut c);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0000_0200);
+        }
+        if c.spawn().is_ok() {
+            return Ok(());
+        }
+    }
+    crate::launch::open(&format!("steam://rungameid/{appid}"))
+}
+
+/// Your Steam achievements for a game, from the copy Steam keeps on this computer
+/// (userdata/<account>/config/librarycache/<appid>.json). Steam's copy has the exact counts,
+/// the most recent unlocks and some still to get (up to 12 of each). Nothing is sent anywhere.
+pub fn achievements(appid: &str) -> Option<serde_json::Value> {
+    if !appid.chars().all(|c| c.is_ascii_digit()) || appid.is_empty() {
+        return None;
+    }
+    // The account folder used most recently (if more than one person uses Steam here).
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = vec![];
+    for root in steam_roots() {
+        let Ok(users) = fs::read_dir(root.join("userdata")) else { continue };
+        for u in users.flatten() {
+            let f = u.path().join("config/librarycache").join(format!("{appid}.json"));
+            if let Ok(m) = fs::metadata(&f).and_then(|m| m.modified()) {
+                files.push((m, f));
+            }
+        }
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    let text = fs::read_to_string(&files.first()?.1).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let data = v.as_array()?.iter().find(|e| e.get(0).and_then(|k| k.as_str()) == Some("achievements"))?.get(1)?.get("data")?.clone();
+    let item = |a: &serde_json::Value| {
+        serde_json::json!({
+            "name": a.get("strName").and_then(|x| x.as_str()).unwrap_or(""),
+            "description": a.get("strDescription").and_then(|x| x.as_str()).unwrap_or(""),
+            "image": a.get("strImage").and_then(|x| x.as_str()).filter(|s| s.starts_with("https://")),
+            "unlocked": a.get("rtUnlocked").and_then(|x| x.as_u64()).filter(|t| *t > 0),
+            "percent": a.get("flAchieved").and_then(|x| x.as_f64()).map(|p| (p * 10.0).round() / 10.0),
+        })
+    };
+    let list = |key: &str| data.get(key).and_then(|x| x.as_array()).map(|l| l.iter().map(item).collect::<Vec<_>>()).unwrap_or_default();
+    let mut recent = list("vecHighlight");
+    recent.extend(list("vecAchievedHidden"));
+    recent.sort_by_key(|a| std::cmp::Reverse(a.get("unlocked").and_then(|x| x.as_u64()).unwrap_or(0)));
+    Some(serde_json::json!({
+        "got": data.get("nAchieved").and_then(|x| x.as_u64()).unwrap_or(0),
+        "total": data.get("nTotal").and_then(|x| x.as_u64()).unwrap_or(0),
+        "recent": recent,
+        "todo": list("vecUnachieved"),
+    }))
+}
+
+#[cfg(test)]
+mod ach_tests {
+    /// Reads real Steam data when it's on this computer (skips otherwise).
+    #[test]
+    fn reads_local_steam_achievements() {
+        if let Some(a) = super::achievements("945360") {
+            println!("got {} of {}, recent {}, todo {}", a["got"], a["total"], a["recent"].as_array().unwrap().len(), a["todo"].as_array().unwrap().len());
+            println!("first: {}", a["recent"][0]);
+            assert!(a["total"].as_u64().unwrap() >= a["got"].as_u64().unwrap());
+        }
+        assert!(super::achievements("abc").is_none());
+    }
+}

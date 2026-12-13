@@ -123,6 +123,12 @@ fn pins_corner(app: &AppHandle) -> (i32, i32) {
     ((w - 336.0).max(0.0) as i32, 16)
 }
 
+/// Your Steam achievements for a Steam game (read from Steam's files on this computer).
+#[tauri::command]
+async fn steam_achievements(appid: String) -> Option<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || steam::achievements(&appid)).await.ok().flatten()
+}
+
 /// The Proton versions installed (Linux), newest first.
 #[tauri::command]
 async fn proton_versions() -> Vec<proton::Proton> {
@@ -677,7 +683,8 @@ pub fn run() {
             setup_install,
             setup_uninstall,
             app_info,
-            proton_versions
+            proton_versions,
+            steam_achievements
         ])
         .run(tauri::generate_context!())
         .expect("Jace Games Launcher couldn't start");
