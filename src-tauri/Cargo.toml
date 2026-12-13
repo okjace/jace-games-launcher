@@ -1,6 +1,6 @@
 [package]
 name = "jace-games-launcher"
-version = "0.7.0"
+version = "0.7.1"
 description = "Jace Games Launcher"
 authors = ["Jace"]
 license = "MIT"
