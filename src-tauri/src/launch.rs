@@ -15,6 +15,8 @@ pub fn set_next_env(env: Vec<(String, String)>) {
 
 /// What's running now, so the overlay can close it: the program's process, or the game's folder.
 static RUNNING: Mutex<(Option<u32>, Option<String>)> = Mutex::new((None, None));
+/// Whether what's running is a Steam game (closing it quits Steam too).
+static STEAM_GAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Closes the running game (asks nicely first, then forces it after 4 seconds), with anything it started.
 pub fn close_running() -> Result<(), String> {
@@ -47,6 +49,7 @@ pub fn close_running() -> Result<(), String> {
         }
     };
     let ids = pick(&mut sys);
+    let steam = STEAM_GAME.swap(false, std::sync::atomic::Ordering::SeqCst);
     for id in &ids {
         if let Some(p) = sys.process(*id) {
             if p.kill_with(Signal::Term).is_none() {
@@ -64,10 +67,17 @@ pub fn close_running() -> Result<(), String> {
                 }
             }
         }
+        // A Steam game: quit Steam as well, once the game is gone.
+        if steam {
+            crate::steam::shutdown();
+        }
     });
     Ok(())
 }
 fn set_running(pid: Option<u32>, folder: Option<String>) {
+    if pid.is_none() && folder.is_none() {
+        STEAM_GAME.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
     if let Ok(mut r) = RUNNING.lock() {
         *r = (pid, folder);
     }
@@ -215,6 +225,7 @@ pub fn start(game: &Game, done: impl FnOnce(u64) + Send + 'static) -> Result<boo
             match game.cwd.clone().filter(|c| std::path::Path::new(c).is_dir()) {
                 Some(folder) => {
                     set_running(None, Some(std::fs::canonicalize(&folder).map(|p| p.to_string_lossy().to_string()).unwrap_or(folder.clone())));
+                    STEAM_GAME.store(true, std::sync::atomic::Ordering::SeqCst);
                     std::thread::spawn(move || follow_folder(&folder, move |s| {
                         set_running(None, None);
                         done(s)

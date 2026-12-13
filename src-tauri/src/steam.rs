@@ -173,11 +173,35 @@ mod tests {
 /// Steam itself still has to run: games use it for their achievements, saves and copy protection.
 /// Falls back to the steam:// link (which shows Steam) if Steam's program can't be found.
 pub fn launch(appid: &str) -> Result<(), String> {
-    use std::process::{Command, Stdio};
     if !appid.chars().all(|c| c.is_ascii_digit()) || appid.is_empty() {
         return Err("That isn't a Steam game id.".into());
     }
-    let args = ["-silent", "-applaunch", appid];
+    if run_steam(&["-silent", "-applaunch", appid]) {
+        return Ok(());
+    }
+    crate::launch::open(&format!("steam://rungameid/{appid}"))
+}
+
+/// Quits Steam (it closes properly and saves, like Steam → Exit).
+pub fn shutdown() {
+    if steam_running() {
+        let _ = run_steam(&["-shutdown"]);
+    }
+}
+
+fn steam_running() -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let Ok(mut sys) = System::new() else { return false };
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.processes().values().any(|p| {
+        let n = p.name().to_string_lossy().to_lowercase();
+        n == "steam" || n == "steam.exe" || n == "steamwebhelper" || n == "steamwebhelper.exe"
+    })
+}
+
+/// Runs Steam's program with these options (the Flatpak one too). False if it couldn't be found.
+fn run_steam(args: &[&str]) -> bool {
+    use std::process::{Command, Stdio};
     let mut tries: Vec<Command> = vec![];
     if cfg!(target_os = "windows") {
         for root in steam_roots() {
@@ -215,10 +239,10 @@ pub fn launch(appid: &str) -> Result<(), String> {
             c.creation_flags(0x0000_0200);
         }
         if c.spawn().is_ok() {
-            return Ok(());
+            return true;
         }
     }
-    crate::launch::open(&format!("steam://rungameid/{appid}"))
+    false
 }
 
 /// Your Steam achievements for a game, from the copy Steam keeps on this computer
